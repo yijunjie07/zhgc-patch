@@ -9,7 +9,7 @@
      zhgc-patch-<编号>.apk               安装包
      patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
      （首页）+ info.json                  普通用户的下载页：只有正式版的下载（第一次装用手机浏览器打开）
-     admin/                              管理页（ADMIN_USER / ADMIN_PASSWORD 登录）：状态、测试版、打包日志、
+     admin/                              管理页（第一次打开网页时设置管理员账号，以后登录）：状态、测试版、打包日志、
                                          马上检查、用新版发正式版、学校接口地址；admin/ 下面别的地址都要先登录
 学校接口地址可以换成另一台服务器上反向代理到学校的地址（SCHOOL_API_BASE，或者在管理页里改）：学校只认某些 IP 的时候用。
 
@@ -18,6 +18,7 @@
   base.apk               学校原版 APK（没有就从学校官网的下载接口下载）
   repo/  www/  logs/  state.json   程序自己用
   settings.json          管理页里改的设置（学校接口地址）
+  admin.json             管理员账号（第一次打开网页时设置，密码只存加盐哈希；忘了密码就删掉它，再打开网页重新设置）
   admin.key              管理页登录用的随机密钥（自己生成，删了大家要重新登录）
 """
 import hashlib
@@ -57,10 +58,8 @@ SCHOOL_VERSION_PATH = "/business-center-front/cConfigInfo/getLatestVersion"
 # （比如 https://example.com/cqpue-proxy，nginx 配置见 server/README.md）。空着就直连学校。
 # 管理页里改过以后以管理页的为准（存在 settings.json）
 SCHOOL_API_BASE = os.environ.get("SCHOOL_API_BASE", "").strip().rstrip("/")
-# 管理页的账号密码（密码至少 8 位；没设置就进不了管理页）
-ADMIN_USER = os.environ.get("ADMIN_USER", "admin").strip()
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
-SESSION_DAYS = 30
+SESSION_DAYS = 30      # 管理页登录记住几天
+PBKDF2_ITER = 200000   # 管理员密码哈希的迭代次数
 BUILD_TOOLS = os.environ.get("BUILD_TOOLS", "/usr/bin")
 
 KEYSTORE = os.path.join(DATA, "local-patch.keystore")
@@ -73,6 +72,7 @@ LOGS = os.path.join(DATA, "logs")
 STATE_FILE = os.path.join(DATA, "state.json")
 SETTINGS_FILE = os.path.join(DATA, "settings.json")
 ADMIN_KEY_FILE = os.path.join(DATA, "admin.key")
+ACCOUNT_FILE = os.path.join(DATA, "admin.json")
 CHANNEL_NAME = {"stable": "正式版", "test": "测试版"}
 # 这些不会进 App：提交只改了它们，就不重新打包（也就不会让手机白更新一次）。
 # 别的文件都算会影响 App，包括以后新加的：宁可多打一次，也不漏打。
@@ -673,7 +673,7 @@ def force_recheck():
 # ---------------- HTTP ----------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE_FILE = os.path.join(HERE, "page.html")    # 普通用户的下载页
-ADMIN_FILE = os.path.join(HERE, "admin.html")  # 管理页
+ADMIN_PAGE = os.path.join(HERE, "admin.html")  # 管理页
 LOG_RE = re.compile(r"logs/(\d{8}-\d{6}-(?:stable|test)\.log)")
 COOKIE = "zhgc_admin"
 LOGIN_MAX, LOGIN_WINDOW = 5, 900  # 同一个 IP 15 分钟里输错 5 次，先不让试了
@@ -753,24 +753,68 @@ def status_view():
 
 
 def public_view():
-    """普通用户的下载页用：只有正式版的下载信息（测试版、状态、日志这些在管理页）。"""
+    """普通用户的下载页用：只有正式版的下载信息（测试版、状态、日志这些在管理页）。
+    setup：还没设置管理员账号，下载页上先让设置。"""
+    acct, broken = load_account()
     info = published("stable")
-    if not info:
-        return {"stable": None}
-    return {"stable": {k: info.get(k) for k in ("version", "semver", "time", "size", "apk", "app_version", "message")}}
+    stable = {k: info.get(k) for k in ("version", "semver", "time", "size", "apk", "app_version", "message")} if info else None
+    return {"stable": stable, "setup": not acct and not broken}
 
 
-def admin_problem():
-    """管理页能不能用：返回不能用的原因（空 = 能用）。"""
-    if not ADMIN_PASSWORD:
-        return "还没设置管理员账号：在服务器的 .env 里写 ADMIN_USER 和 ADMIN_PASSWORD，再 docker compose up -d"
-    if len(ADMIN_PASSWORD) < 8:
-        return "ADMIN_PASSWORD 太短了，至少要 8 位：改好 .env 再 docker compose up -d"
-    return ""
+def load_account():
+    """管理员账号：返回 (账号, 出错原因)。没有 admin.json = 还没设置（第一次打开网页时设置）。"""
+    try:
+        with open(ACCOUNT_FILE, encoding="utf-8") as f:
+            a = json.load(f)
+        if not (isinstance(a, dict) and a.get("user") and a.get("salt") and a.get("hash")):
+            raise ValueError("里面缺东西")
+        return a, ""
+    except FileNotFoundError:
+        return None, ""
+    except (OSError, ValueError) as e:
+        return None, f"服务器上的 data/admin.json 坏了（{e}）：删掉它，再打开网页重新设置管理员账号"
 
 
-def session_key():
-    """签登录 cookie 的密钥：data/admin.key（第一次自己生成）+ 账号密码。改了账号或密码，以前的登录全部失效。"""
+def hash_password(password, salt, iters):
+    return hashlib.pbkdf2_hmac("sha256", str(password).encode(), bytes.fromhex(salt), int(iters)).hex()
+
+
+def setup_account(user, password):
+    """第一次设置管理员账号：返回 (HTTP 状态码, 错误)。已经有账号就不让设置（要重来只能删掉 data/admin.json）。"""
+    user, password = str(user).strip(), str(password)
+    acct, broken = load_account()
+    if acct or broken:
+        return 409, broken or "已经设置过管理员账号了，直接登录"
+    if not user or len(user) > 32 or any(c.isspace() for c in user):
+        return 400, "账号不能空着、不能有空格，最多 32 个字"
+    if not 8 <= len(password) <= 200:
+        return 400, "密码至少 8 位"
+    salt = os.urandom(16).hex()
+    data = json.dumps({"user": user, "salt": salt, "iter": PBKDF2_ITER, "hash": hash_password(password, salt, PBKDF2_ITER),
+                       "created": now()}, ensure_ascii=False)
+    tmp = f"{ACCOUNT_FILE}.{os.getpid()}-{threading.get_ident()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(data)
+    try:
+        os.link(tmp, ACCOUNT_FILE)  # 已经有了就失败：两个人同时设置，只有一个能成
+    except FileExistsError:
+        return 409, "已经设置过管理员账号了，直接登录"
+    except OSError:  # 不支持硬链接的文件系统：直接独占创建
+        try:
+            fd = os.open(ACCOUNT_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return 409, "已经设置过管理员账号了，直接登录"
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+    finally:
+        os.remove(tmp)
+    log(f"设置了管理员账号 {user}")
+    return 200, ""
+
+
+def session_key(acct):
+    """签登录 cookie 的密钥：data/admin.key（第一次自己生成）+ 账号和密码哈希。改了账号密码，以前的登录全部失效。"""
     global _admin_secret
     if _admin_secret is None:
         try:
@@ -784,26 +828,26 @@ def session_key():
             with os.fdopen(fd, "wb") as f:
                 f.write(secret)
         _admin_secret = secret
-    return hmac.new(_admin_secret, (ADMIN_USER + "\0" + ADMIN_PASSWORD).encode(), hashlib.sha256).digest()
+    return hmac.new(_admin_secret, (acct["user"] + "\0" + acct["hash"]).encode(), hashlib.sha256).digest()
 
 
-def make_token():
+def make_token(acct):
     exp = str(int(time.time()) + SESSION_DAYS * 86400)
-    return exp + "." + hmac.new(session_key(), exp.encode(), hashlib.sha256).hexdigest()
+    return exp + "." + hmac.new(session_key(acct), exp.encode(), hashlib.sha256).hexdigest()
 
 
-def token_ok(token):
+def token_ok(token, acct):
     exp, _, sig = (token or "").partition(".")
-    if not exp.isdigit() or int(exp) < time.time():
+    if not acct or not exp.isdigit() or int(exp) < time.time():
         return False
-    return hmac.compare_digest(sig, hmac.new(session_key(), exp.encode(), hashlib.sha256).hexdigest())
+    return hmac.compare_digest(sig, hmac.new(session_key(acct), exp.encode(), hashlib.sha256).hexdigest())
 
 
 def login_check(ip, user, password):
     """登录：返回 (HTTP 状态码, 错误)，(200, "") 就是登录成功。"""
-    why = admin_problem()
-    if why:
-        return 403, why
+    acct, broken = load_account()
+    if not acct:
+        return 409, broken or "还没设置管理员账号"
     t = time.time()
     f = login_fails.get(ip)
     if f and t - f[1] >= LOGIN_WINDOW:
@@ -811,8 +855,8 @@ def login_check(ip, user, password):
         f = None
     if f and f[0] >= LOGIN_MAX:
         return 429, f"输错太多次了，{max(1, round((LOGIN_WINDOW - (t - f[1])) / 60))} 分钟后再试"
-    ok_user = hmac.compare_digest(str(user).encode(), ADMIN_USER.encode())
-    ok_pass = hmac.compare_digest(str(password).encode(), ADMIN_PASSWORD.encode())
+    ok_user = hmac.compare_digest(str(user).strip().encode(), acct["user"].encode())
+    ok_pass = hmac.compare_digest(hash_password(password, acct["salt"], acct.get("iter", PBKDF2_ITER)), acct["hash"])
     if ok_user and ok_pass:
         login_fails.pop(ip, None)
         return 200, ""
@@ -855,13 +899,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, f.read(), "text/html; charset=utf-8", head, {"Cache-Control": "no-store"})
 
     def authed(self):
-        if admin_problem():
+        acct = load_account()[0]
+        if not acct:
             return False
         try:
             m = SimpleCookie(self.headers.get("Cookie") or "").get(COOKIE)
         except CookieError:
             return False
-        return bool(m) and token_ok(m.value)
+        return bool(m) and token_ok(m.value, acct)
+
+    def need_login(self, head=False):
+        """没登录：401，告诉页面该显示登录框、设置账号，还是 admin.json 坏了。"""
+        acct, broken = load_account()
+        return self.send_json(401, {"login": True, "setup": not acct and not broken, "broken": broken}, head)
 
     def cookie(self, value, max_age):
         secure = "; Secure" if PUBLIC_URL.startswith("https://") else ""
@@ -883,10 +933,10 @@ class Handler(BaseHTTPRequestHandler):
         if rel == "admin":
             return self.send(301, b"", head=head, extra={"Location": PREFIX + "admin/"})
         if rel == "admin/":
-            return self.send_page(ADMIN_FILE, head)  # 没登录时页面自己显示登录框
+            return self.send_page(ADMIN_PAGE, head)  # 没登录时页面自己显示登录框（还没有账号就显示设置账号）
         if rel.startswith("admin/"):
             if not self.authed():
-                return self.send_json(401, {"login": True, "disabled": admin_problem()}, head)
+                return self.need_login(head)
             sub = rel[len("admin/"):]
             if sub == "status.json":
                 return self.send_json(200, status_view(), head)
@@ -935,17 +985,21 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return self.send_json(415, {"error": "只收 JSON"})
         sub = rel[len("admin/"):]
-        if sub == "login":
+        if sub in ("login", "setup"):
             ip = self.client_address[0]
-            code, why = login_check(ip, data.get("user", ""), data.get("password", ""))
+            if sub == "setup":
+                code, why = setup_account(data.get("user", ""), data.get("password", ""))
+            else:
+                code, why = login_check(ip, data.get("user", ""), data.get("password", ""))
             if code != 200:
                 return self.send_json(code, {"error": why})
             log(f"管理页登录：{ip}")
-            return self.send_json(200, {"ok": True}, extra={"Set-Cookie": self.cookie(make_token(), SESSION_DAYS * 86400)})
+            token = make_token(load_account()[0])
+            return self.send_json(200, {"ok": True}, extra={"Set-Cookie": self.cookie(token, SESSION_DAYS * 86400)})
         if sub == "logout":
             return self.send_json(200, {"ok": True}, extra={"Set-Cookie": self.cookie("", 0)})
         if not self.authed():
-            return self.send_json(401, {"login": True, "error": "登录过期了，重新登录"})
+            return self.need_login()
         if sub == "check":
             wake.set()
             return self.send_json(200, {"ok": True})
@@ -979,7 +1033,8 @@ def main():
     load_settings()
     threading.Thread(target=loop, daemon=True).start()
     log(f"更新服务器：端口 {PORT}，对外地址 {PUBLIC_URL}，代码 {REPO_URL}（{BRANCHES}），每 {POLL} 秒检查")
-    log(f"学校接口：{school_base()}；管理页：{admin_problem() or '账号 ' + ADMIN_USER}")
+    acct, broken = load_account()
+    log(f"学校接口：{school_base()}；管理页：" + (f"账号 {acct['user']}" if acct else broken or "还没设置管理员账号，第一次打开网页时设置"))
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 

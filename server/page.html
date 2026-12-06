@@ -6,8 +6,8 @@
 <meta name="robots" content="noindex">
 <title>补丁下载</title>
 <style>
-:root{--bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--sub:#8a8a8e;--line:#e3e3e8;--blue:#0a64d6;--red:#d70015}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#98989f;--line:#38383a;--blue:#4c9bff;--red:#ff453a}}
+:root{--bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--sub:#8a8a8e;--line:#e3e3e8;--blue:#0a64d6;--red:#d70015;--orange:#b25e00}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#98989f;--line:#38383a;--blue:#4c9bff;--red:#ff453a;--orange:#ff9f0a}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
@@ -22,6 +22,13 @@ h2+.group{margin-top:0}
 .k{color:var(--sub);flex:none}
 .v{text-align:right;min-width:0;overflow-wrap:anywhere}
 .acts{position:relative;padding:12px 14px}
+button.btn{border:0;font:inherit;font-size:16px;font-weight:600;cursor:pointer;gap:7px}
+button.btn:disabled{opacity:.6;cursor:default}
+.row input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--text);text-align:right;outline:none;padding:0}
+.setup h2{color:var(--orange)}
+.note{color:var(--sub);font-size:13px;margin:8px 14px 0}
+.note.bad{color:var(--red)}
+[hidden]{display:none!important}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;background:var(--blue);color:#fff;border-radius:10px;padding:11px 16px;font-size:16px;font-weight:600;text-decoration:none;-webkit-tap-highlight-color:transparent}
 .empty{display:flex;align-items:center;gap:8px;padding:13px 14px;color:var(--sub)}
 .empty.bad{color:var(--red)}
@@ -38,6 +45,17 @@ a{color:var(--blue);text-decoration:none}
 <main>
   <h1>补丁下载</h1>
   <p class="sub">「智慧重工程」补丁版</p>
+  <form class="setup" id="setup" hidden>
+    <h2>第一次使用：先设置管理员账号</h2>
+    <div class="group">
+      <label class="row"><span class="k">账号</span><input id="su" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+      <label class="row"><span class="k">密码</span><input id="sp" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位" required></label>
+      <label class="row"><span class="k">再输一次</span><input id="sp2" type="password" autocomplete="new-password" required></label>
+      <div class="acts"><button class="btn" id="setupBtn" type="submit">保存，进管理页</button></div>
+    </div>
+    <p class="note bad" id="setupErr" hidden></p>
+    <p class="note">管理页能看打包状态、发版本、改学校接口地址。设置好以后从页面最下面的「管理员登录」进。忘了密码：删掉服务器上的 data/admin.json，再打开这个页面重新设置。</p>
+  </form>
   <div class="group" id="app"><div class="empty"><span class="spin"></span>正在加载…</div></div>
   <h2>怎么装</h2>
   <ol class="group steps">
@@ -68,6 +86,7 @@ a{color:var(--blue);text-decoration:none}
   }
 
   function render(info) {
+    document.getElementById("setup").hidden = !info.setup;
     var p = info.stable;
     if (!p) {
       box.innerHTML = '<div class="empty">还没有可以下载的版本，过一会儿再来。</div>';
@@ -98,6 +117,34 @@ a{color:var(--blue);text-decoration:none}
   function failed() {
     box.innerHTML = '<div class="empty bad">连不上服务器，等一下再刷新试试。</div>';
   }
+
+  // 第一次使用：设置管理员账号，设置好直接进管理页（服务器会顺便登录）
+  document.getElementById("setup").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var $ = function (id) { return document.getElementById(id); };
+    var btn = $("setupBtn"), err = $("setupErr");
+    var fail = function (text) { err.textContent = text; err.hidden = false; };
+    if (btn.disabled) return;
+    err.hidden = true;
+    if ($("sp").value.length < 8) return fail("密码至少 8 位");
+    if ($("sp").value !== $("sp2").value) return fail("两次输的密码不一样");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>保存中';
+    var x = new XMLHttpRequest();
+    x.open("POST", "admin/setup");
+    x.setRequestHeader("Content-Type", "application/json");
+    x.timeout = 20000;
+    x.onloadend = function () {
+      var r = {};
+      try { r = JSON.parse(x.responseText); } catch (e2) {}
+      if (r.ok) { location.href = "admin/"; return; }
+      btn.disabled = false;
+      btn.textContent = "保存，进管理页";
+      fail(x.status ? (r.error || "没保存上，再试一次") : "连不上服务器");
+      if (x.status === 409) load();  // 别人已经设置过了：表单收起来
+    };
+    x.send(JSON.stringify({ user: $("su").value.trim(), password: $("sp").value }));
+  });
 
   document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
   load();

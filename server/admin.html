@@ -62,15 +62,17 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   <div class="status"><span class="spin"></span><span>正在连接服务器…</span></div>
 </main>
 <main id="login" hidden>
-  <h1>管理登录</h1>
+  <h1 id="loginTitle">管理登录</h1>
   <div class="group" id="loginOff" hidden><div class="line bad" id="loginOffText"></div></div>
   <form id="loginForm">
-    <h2>用服务器 .env 里的 ADMIN_USER / ADMIN_PASSWORD 登录</h2>
+    <h2 id="loginHint"></h2>
     <div class="group">
       <label class="row"><span class="k">账号</span><input id="user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
       <label class="row"><span class="k">密码</span><input id="pass" name="password" type="password" autocomplete="current-password" required></label>
+      <label class="row" id="pass2Row" hidden><span class="k">再输一次</span><input id="pass2" type="password" autocomplete="new-password"></label>
     </div>
     <div class="login-acts"><button class="btn" id="loginBtn" type="submit">登录</button><span class="err" id="loginErr"></span></div>
+    <p class="foot">忘了密码：删掉服务器上的 data/admin.json，再打开这个页面重新设置。</p>
   </form>
   <p class="foot"><a href="../">回下载页</a></p>
 </main>
@@ -255,7 +257,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     x.onloadend = function () {
       var r = {};
       try { r = JSON.parse(x.responseText); } catch (e) {}
-      if (x.status === 401 && path !== "login") { showLogin(r.disabled); return; }
+      if (x.status === 401 && path !== "login") { showLogin(r); return; }
       if (!x.status) r = { error: "连不上服务器" };
       r.status = x.status;
       done(r);
@@ -332,38 +334,51 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     ["boot", "login", "panel"].forEach(function (k) { $(k).hidden = k !== id; });
   }
 
-  function showLogin(disabled) {
+  // 登录框；还没有管理员账号就变成「设置管理员账号」（多一个「再输一次」）；admin.json 坏了就只写原因
+  var setupMode = false;
+  function showLogin(r) {
+    r = r || {};
     clearTimeout(timer);
     st = null;
     show("login");
-    $("loginOff").hidden = !disabled;
-    $("loginOffText").textContent = disabled || "";
-    $("loginForm").hidden = !!disabled;
-    if (!disabled) setTimeout(function () { ($("user").value ? $("pass") : $("user")).focus(); }, 0);
+    setupMode = !!r.setup;
+    $("loginOff").hidden = !r.broken;
+    $("loginOffText").textContent = r.broken || "";
+    $("loginForm").hidden = !!r.broken;
+    $("loginTitle").textContent = setupMode ? "设置管理员账号" : "管理登录";
+    $("loginHint").textContent = setupMode ? "第一次使用，先设置一个管理员账号（密码至少 8 位）" : "";
+    $("loginHint").hidden = !setupMode;
+    $("pass2Row").hidden = !setupMode;
+    $("pass").autocomplete = setupMode ? "new-password" : "current-password";
+    $("pass").placeholder = setupMode ? "至少 8 位" : "";
+    $("loginBtn").textContent = setupMode ? "保存" : "登录";
+    if (!r.broken) setTimeout(function () { ($("user").value ? $("pass") : $("user")).focus(); }, 0);
   }
 
   $("loginForm").addEventListener("submit", function (e) {
     e.preventDefault();
-    var btn = $("loginBtn");
+    var btn = $("loginBtn"), label = setupMode ? "保存" : "登录";
     if (btn.disabled) return;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spin"></span>登录';
     $("loginErr").textContent = "";
-    post("login", { user: $("user").value.trim(), password: $("pass").value }, function (r) {
+    if (setupMode && $("pass").value.length < 8) { $("loginErr").textContent = "密码至少 8 位"; return; }
+    if (setupMode && $("pass").value !== $("pass2").value) { $("loginErr").textContent = "两次输的密码不一样"; return; }
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>' + label;
+    post(setupMode ? "setup" : "login", { user: $("user").value.trim(), password: $("pass").value }, function (r) {
       btn.disabled = false;
-      btn.textContent = "登录";
+      btn.textContent = label;
       if (!r.ok) {
-        $("loginErr").textContent = r.error || "没登录上，再试一次";
-        if (r.status === 403) showLogin(r.error);
+        $("loginErr").textContent = r.error || "没成功，再试一次";
+        if (r.status === 409) load();  // 已经设置过了 / 还没设置：按服务器说的重新显示
         return;
       }
-      $("pass").value = "";
+      $("pass").value = $("pass2").value = "";
       load();
     });
   });
 
   $("logout").addEventListener("click", function () {
-    post("logout", {}, function () { showLogin(""); });
+    post("logout", {}, function () { showLogin({}); });
   });
 
   function schedule() {
@@ -380,7 +395,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
       if (x.status === 401) {
         var r = {};
         try { r = JSON.parse(x.responseText); } catch (e) {}
-        showLogin(r.disabled);
+        showLogin(r);
         return;
       }
       try {
