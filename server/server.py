@@ -673,6 +673,7 @@ def force_recheck():
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE_FILE = os.path.join(HERE, "page.html")    # 普通用户的下载页
 ADMIN_PAGE = os.path.join(HERE, "admin.html")  # 管理页
+ICON_FILE = os.path.join(HERE, "icon.png")     # 官方 App 图标（下载页展示）
 LOG_RE = re.compile(r"logs/(\d{8}-\d{6}-(?:stable|test)\.log)")
 COOKIE = "zhgc_admin"
 LOGIN_MAX, LOGIN_WINDOW = 5, 900  # 同一个 IP 15 分钟里输错 5 次，先不让试了
@@ -735,16 +736,22 @@ def status_view():
             chans[-1]["warn"] = (f"测试版的版本号 v{info['semver']} 不比正式版 v{stable_info['semver']} 大，"
                                  "装了正式版的手机不会更新到它。测试的时候先把 VERSION 里的版本号加一。")
     try:
-        free = shutil.disk_usage(DATA).free
+        du = shutil.disk_usage(DATA)
+        free, total = du.free, du.total
     except OSError:
-        free = 0
+        free = total = 0
+    try:
+        logs = sorted((n for n in os.listdir(LOGS) if LOG_RE.fullmatch("logs/" + n)), reverse=True)[:20]
+    except OSError:
+        logs = []
     return {
         "now": time.time(), "started": STARTED, "phase": state.get("phase", ""), "phase_since": state.get("phase_since", 0),
         "building": state.get("building", ""), "last_check_ts": state.get("last_check_ts", 0),
         "next_check": state.get("next_check", 0), "last_result": state.get("last_result", ""),
         "error": state.get("error", ""), "net": state.get("net") or {}, "last_ok_ts": state.get("last_ok_ts", 0),
         "poll": POLL, "repo": safe_repo(), "base_version": base_version(),
-        "school_version": state.get("school_version", ""), "disk_free": free, "channels": chans,
+        "school_version": state.get("school_version", ""), "disk_free": free, "disk_total": total,
+        "logs": logs, "channels": chans,
         "next_base": next_view(),
         "school": {"base": school_base(), "origin": SCHOOL_ORIGIN, "error": state.get("school_error", ""),
                    "ts": state.get("school_ts", 0)},
@@ -997,6 +1004,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, b"not found", head=head)
         if rel in ("", "index.html"):
             return self.send_page(PAGE_FILE, head)
+        if rel == "icon.png":
+            with open(ICON_FILE, "rb") as f:
+                return self.send(200, f.read(), "image/png", head, {"Cache-Control": "public, max-age=86400"})
         if rel == "info.json":
             return self.send_json(200, public_view(), head)
         if rel == "admin":
