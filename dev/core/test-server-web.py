@@ -3,7 +3,7 @@
 - 普通用户的下载页（首页 + info.json）只有正式版的下载，看不到状态、测试版、日志
 - 管理员账号：第一次打开网页时设置（只能设置一次，两个人同时设置只有一个成功；删掉 data/admin.json 才能重来）
 - 管理页 admin/：账号密码登录（cookie），没登录什么都拿不到、做不了；输错太多次先不让试；重新设置账号以前的登录失效
-- 管理页里改用户名、改密码：只要输对旧密码，改完自己拿到新 cookie，别的地方的登录作废
+- 管理页里改用户名（不用密码）、改密码（要输对旧密码），改完自己拿到新 cookie，别的地方的登录作废
 - 学校接口地址：可以换成另一台服务器上的反向代理（假的学校服务器在本机），下载地址在学校域名下面的跟着换
 不联网，不打包。
 
@@ -102,7 +102,7 @@ check("路径不对：404", req("GET", "/other/info.json")[0] == 404 and req("GE
 code, _, _, js = req("GET", "/abc-def/info.json")
 check("还没设置管理员账号：下载页叫先设置", js.get("setup") is True, js)
 code, r, _, _ = req("GET", "/abc-def/admin")
-check("admin 跳到 admin/", code == 301 and r.getheader("Location") == "/abc-def/admin/", (code, r.getheader("Location")))
+check("admin 跳到 admin/（相对地址，短链接也跳得对）", code == 301 and r.getheader("Location") == "admin/", (code, r.getheader("Location")))
 code, _, body, _ = req("GET", "/abc-def/admin/")
 check("admin/ 页面谁都能打开（页面自己显示登录框 / 设置账号）", code == 200 and "管理登录".encode() in body, code)
 code, _, _, js = req("GET", "/abc-def/admin/status.json")
@@ -124,7 +124,8 @@ check("没设置成功：还是没有 admin.json", not os.path.exists(sv.ACCOUNT
 code, r, _, js = req("POST", "/abc-def/admin/setup", {"user": "boss", "password": "correct-horse"})
 sc = r.getheader("Set-Cookie") or ""
 check("设置账号：成功，顺便登录（给 cookie）", code == 200 and js.get("ok") and sc.startswith("zhgc_admin="), (code, js, sc))
-check("cookie：HttpOnly、SameSite=Strict、只在 admin/ 下面", "HttpOnly" in sc and "SameSite=Strict" in sc and "Path=/abc-def/admin/" in sc, sc)
+check("cookie：HttpOnly、SameSite=Strict；不写 Path（浏览器按实际打开的地址存，短链接也能用）；http 打开不带 Secure",
+      "HttpOnly" in sc and "SameSite=Strict" in sc and "Path=" not in sc and "Secure" not in sc, sc)
 raw = open(sv.ACCOUNT_FILE, encoding="utf-8").read()
 check("admin.json：只有自己能读，不存明文密码", oct(os.stat(sv.ACCOUNT_FILE).st_mode & 0o777) == "0o600" and "correct-horse" not in raw and '"hash"' in raw, raw)
 cookie = sc.split(";", 1)[0]
@@ -135,6 +136,24 @@ code, _, _, js = req("POST", "/abc-def/admin/setup", {"user": "evil", "password"
 check("已经有账号：别人不能再设置（409）", code == 409 and json.load(open(sv.ACCOUNT_FILE))["user"] == "boss", (code, js))
 code, _, _, js = req("POST", "/abc-def/admin/setup", {"user": "evil", "password": "evil-pass-123"}, cookie=cookie)
 check("登录了也不能用「设置」改账号", code == 409, code)
+
+# 2b. Secure 看实际怎么打开的；同名 cookie 有好几个
+def login_hdr(headers):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    c.request("POST", "/abc-def/admin/login", json.dumps({"user": "boss", "password": "correct-horse"}),
+              dict({"Content-Type": "application/json"}, **headers))
+    r = c.getresponse()
+    r.read()
+    c.close()
+    return r.getheader("Set-Cookie") or ""
+
+
+check("页面是 https 打开的（Origin）：cookie 带 Secure", "Secure" in login_hdr({"Origin": "https://dl.example.com"}))
+check("反向代理说是 https（X-Forwarded-Proto）：cookie 带 Secure", "Secure" in login_hdr({"X-Forwarded-Proto": "https"}))
+check("页面是 http 打开的：不带 Secure（不然浏览器存不下）", "Secure" not in login_hdr({"Origin": "http://dl.example.com:8090"}))
+good_ck = login_hdr({}).split(";", 1)[0]
+check("带着好几个同名 cookie（旧的、坏的在前面）：有一个对就算登录了",
+      req("GET", "/abc-def/admin/status.json", cookie=f"zhgc_admin=1.bad; {good_ck}; other=x")[0] == 200)
 
 # 3. 登录
 code, _, _, js = req("POST", "/abc-def/admin/login", {"user": "boss", "password": "wrong-pass"})
@@ -214,7 +233,7 @@ with open(sv.ACCOUNT_FILE, "w") as f:
     f.write(good)
 check("修好以后：那个 cookie 又能用", req("GET", "/abc-def/admin/status.json", cookie=cookie)[0] == 200)
 
-# 6b. 改用户名、改密码：只要输对旧密码；改完自己拿到新 cookie，别的地方的登录作废
+# 6b. 改用户名（不用密码）、改密码（要旧密码）；改完自己拿到新 cookie，别的地方的登录作废
 sv.login_fails.clear()
 LOGIN = lambda u, pw: req("POST", "/abc-def/admin/login", {"user": u, "password": pw})  # noqa: E731
 ck = lambda r: (r.getheader("Set-Cookie") or "").split(";", 1)[0]  # noqa: E731
@@ -237,9 +256,10 @@ check("改密码：新 cookie 能用，旧的、别的地方的都失效",
 check("改密码：旧密码登录不了，新密码可以", LOGIN("boss", "correct-horse")[0] == 401 and LOGIN("boss", "brand-new-pass")[0] == 200)
 raw = open(sv.ACCOUNT_FILE, encoding="utf-8").read()
 check("改密码：admin.json 还是只有自己能读、没有明文", oct(os.stat(sv.ACCOUNT_FILE).st_mode & 0o777) == "0o600" and "brand-new-pass" not in raw)
-code, r, _, js = req("POST", ACC, {"old_password": "brand-new-pass", "user": "chief"}, cookie=newck)
+check("没登录：改用户名也不行", req("POST", ACC, {"user": "chief"})[0] == 401)
+code, r, _, js = req("POST", ACC, {"user": "chief"}, cookie=newck)
 cookie = ck(r)
-check("改用户名：成功，返回新用户名，状态里也是新的", code == 200 and js.get("user") == "chief"
+check("改用户名：不用输密码，成功，返回新用户名，状态里也是新的", code == 200 and js.get("user") == "chief"
       and req("GET", "/abc-def/admin/status.json", cookie=cookie)[3].get("admin_user") == "chief", (code, js))
 check("改用户名：旧 cookie 失效，旧用户名登录不了，新用户名可以",
       req("GET", "/abc-def/admin/status.json", cookie=newck)[0] == 401 and LOGIN("boss", "brand-new-pass")[0] == 401
@@ -249,6 +269,9 @@ for i in range(5):
     req("POST", ACC, {"old_password": f"guess-{i}", "password": "hacked-pass-1"}, cookie=cookie)
 code, _, _, js = req("POST", ACC, {"old_password": "brand-new-pass", "password": "hacked-pass-1"}, cookie=cookie)
 check("改账号时旧密码输错 5 次：也先不让试（跟登录共用次数）", code == 429 and LOGIN("chief", "brand-new-pass")[0] == 429, (code, js))
+sv.login_fails.clear()
+code, _, _, js = req("POST", ACC, {"old_password": "wrong-pass", "user": "boss", "password": "correct-horse"}, cookie=cookie)
+check("用户名、密码一起改，旧密码不对：403，用户名也没改", code == 403 and sv.load_account()[0]["user"] == "chief", (code, js))
 sv.login_fails.clear()
 code, r, _, _ = req("POST", ACC, {"old_password": "brand-new-pass", "user": "boss", "password": "correct-horse"}, cookie=cookie)
 cookie = ck(r)

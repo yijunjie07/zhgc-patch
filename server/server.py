@@ -10,7 +10,7 @@
      patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
      （首页）+ info.json                  普通用户的下载页：只有正式版的下载（第一次装用手机浏览器打开）
      admin/                              管理页（第一次打开网页时设置管理员账号，以后登录）：状态、测试版、打包日志、
-                                         马上检查、用新版发正式版、学校接口地址、改用户名和密码；admin/ 下面别的地址都要先登录
+                                         马上检查、用新版发正式版、学校接口地址、改用户名、改密码（要旧密码）；admin/ 下面别的地址都要先登录
 学校接口地址可以换成另一台服务器上反向代理到学校的地址（SCHOOL_API_BASE，或者在管理页里改）：学校只认某些 IP 的时候用。
 
 /data 里放：
@@ -32,7 +32,6 @@ import subprocess
 import threading
 import time
 import urllib.request
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlsplit
 
@@ -900,20 +899,22 @@ def login_check(ip, user, password):
 
 
 def change_account(ip, old_password, user, password):
-    """管理页里改用户名、密码：只要输对旧密码。返回 (HTTP 状态码, 错误)。改完以前的登录全部失效（调用的人另外发新 cookie）。"""
+    """管理页里改用户名、密码（已经登录了）：改用户名直接改，改密码要输对旧密码。返回 (HTTP 状态码, 错误)。
+    改完以前的登录全部失效（调用的人另外发新 cookie）。"""
     acct, broken = load_account()
     if not acct:
         return 409, broken or "还没设置管理员账号"
-    why = too_many_fails(ip)
-    if why:
-        return 429, why
-    if not password_ok(acct, str(old_password)):
-        note_fail(ip)
-        log(f"改管理员账号时旧密码不对：{ip}")
-        return 403, "旧密码不对"
-    login_fails.pop(ip, None)
     user = str(user).strip() or acct["user"]
     password = str(password)
+    if password:
+        why = too_many_fails(ip)
+        if why:
+            return 429, why
+        if not password_ok(acct, str(old_password)):
+            note_fail(ip)
+            log(f"改管理员密码时旧密码不对：{ip}")
+            return 403, "旧密码不对"
+        login_fails.pop(ip, None)
     why = bad_user(user) or (bad_password(password) if password else "")
     if why:
         return 400, why
@@ -965,11 +966,12 @@ class Handler(BaseHTTPRequestHandler):
         acct = load_account()[0]
         if not acct:
             return False
-        try:
-            m = SimpleCookie(self.headers.get("Cookie") or "").get(COOKIE)
-        except CookieError:
-            return False
-        return bool(m) and token_ok(m.value, acct)
+        # 可能带着好几个同名 cookie（比如以前的版本按别的路径存过），有一个对就行
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE and token_ok(value.strip().strip('"'), acct):
+                return True
+        return False
 
     def need_login(self, head=False):
         """没登录：401，告诉页面该显示登录框、设置账号，还是 admin.json 坏了。"""
@@ -977,8 +979,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(401, {"login": True, "setup": not acct and not broken, "broken": broken}, head)
 
     def cookie(self, value, max_age):
-        secure = "; Secure" if PUBLIC_URL.startswith("https://") else ""
-        return f"{COOKIE}={value}; Path={PREFIX}admin/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
+        """登录 cookie。不写 Path：浏览器就按它实际打开的地址存（…/admin），前面换了短链接、反向代理改了路径也能用。
+        Secure 看这次是不是 https 打开的（反向代理给的 X-Forwarded-Proto，或者页面的 Origin），不看 PUBLIC_URL：
+        PUBLIC_URL 写 https、实际用 http 打开的话，带 Secure 的 cookie 会被浏览器扔掉。"""
+        https = (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" \
+            or (self.headers.get("Origin") or "").lower().startswith("https://")
+        return f"{COOKIE}={value}; Max-Age={max_age}; HttpOnly; SameSite=Strict" + ("; Secure" if https else "")
 
     def do_HEAD(self):
         self.do_GET(head=True)
@@ -994,7 +1000,7 @@ class Handler(BaseHTTPRequestHandler):
         if rel == "info.json":
             return self.send_json(200, public_view(), head)
         if rel == "admin":
-            return self.send(301, b"", head=head, extra={"Location": PREFIX + "admin/"})
+            return self.send(301, b"", head=head, extra={"Location": "admin/"})  # 相对地址：短链接 / 反向代理改了路径也跳得对
         if rel == "admin/":
             return self.send_page(ADMIN_PAGE, head)  # 没登录时页面自己显示登录框（还没有账号就显示设置账号）
         if rel.startswith("admin/"):
