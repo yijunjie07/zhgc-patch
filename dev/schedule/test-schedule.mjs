@@ -278,6 +278,63 @@ try {
     instantCache.cards >= 7 && instantCache.nowOn === 1 && instantCache.sub.includes("上课中 · 数据结构"),
     JSON.stringify(instantCache));
 
+  // ---- 场景 4：下拉途中后台同步重画网格（手指按住的格子被替换），手势不能断、松手不能卡在半空 ----
+  await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/dev/schedule/mock.html?now=2026-12-03T10:40&app=14` });
+  await sleep(1300);
+  await js(`${SR}.querySelector("#ykb-grid-scroll").scrollTop = 0`);
+  await sleep(50);
+  const PM = `${SR}.querySelector("#ykb-pull-mover").style.transform`;
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 180, y: 300 }] });
+  for (let k = 1; k <= 3; k++) {
+    await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 300 + k * 12 }] });
+  }
+  const pullA = await js(PM);
+  const qMid = await js("window.__queryCount");
+  await js('document.getElementById("search_go").click()');
+  await sleep(450);
+  for (let k = 4; k <= 9; k++) {
+    await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 300 + k * 26 }] });
+  }
+  const pullB = await js(PM);
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(450);
+  const pullEnd = { a: pullA, b: pullB, q0: qMid, q1: await js("window.__queryCount"), end: await js(PM) };
+  const pxOf = (s) => parseFloat(String(s).split(",")[1]) || 0;
+  check("下拉途中后台重画网格：手势继续跟手，松手照常刷新而不是卡在半空",
+    pxOf(pullB) > pxOf(pullA) + 10 && pullEnd.q1 >= pullEnd.q0 + 2, JSON.stringify(pullEnd));
+
+  // 翻周动画还没播完就按下去再滑：这一下不能丢
+  await js(`${SR}.querySelector("#ykb-wk-next").click()`);
+  await sleep(40);
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 300, y: 420 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 250, y: 420 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y: 420 }] });
+  const midAnimDrag = await js(`${SR}.querySelector("#ykb-panes-track").style.transform`);
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(350);
+  check("翻周动画中途按下再滑仍然跟手", /100px/.test(midAnimDrag), midAnimDrag);
+
+  // ---- 场景 5：刷新请求失败（断网/教务挂了）：转圈很快收起，不会一直卡着 ----
+  await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/dev/schedule/mock.html?now=2026-12-03T10:40&app=14&refail=1` });
+  await sleep(1300);
+  await js(`${SR}.querySelector("#ykb-grid-scroll").scrollTop = 0`);
+  await sleep(50);
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 180, y: 260 }] });
+  for (let k = 1; k <= 6; k++) {
+    await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 260 + k * 28 }] });
+  }
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(300);
+  const failHold = await js(PM);
+  await sleep(1500);
+  const failInfo = {
+    hold: failHold,
+    end: await js(PM),
+    cards: await js(`${SR}.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card:not(.off)').length`)
+  };
+  check("刷新失败时 2 秒内收起转圈且原有课程不丢",
+    pxOf(failInfo.hold) > 20 && pxOf(failInfo.end) === 0 && failInfo.cards >= 7, JSON.stringify(failInfo));
+
   check("全程无页面 JS 异常", pageErrors.length === 0, pageErrors.join("; "));
 
   ws.close();

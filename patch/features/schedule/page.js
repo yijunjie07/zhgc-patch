@@ -117,7 +117,12 @@
     lockApplied: false,
     slideAnim: null,
     sheetStack: [],
-    sheetClosing: null
+    sheetClosing: null,
+    gestureBusy: false,
+    renderPending: false,
+    kbSentTotal: 0,
+    refreshAt: 0,
+    refreshTimer: null
   };
 
   // ---- 原生桥接：触感 & 防外层容器抢滑动 ----
@@ -634,6 +639,7 @@
     if (!state.loading && !state.refreshing) return;
     state.loading = false;
     clearTimeout(state.loadingTimer);
+    clearTimeout(state.refreshTimer);
     var wasRefreshing = state.refreshing;
     state.refreshing = false;
     if (wasRefreshing) settlePullVisual(0, false);
@@ -650,8 +656,27 @@
       state.selectedWeek = target;
     }
     settlePullVisual(PULL_HOLD, true);
+    state.refreshAt = mono();
+    var sentBefore = state.kbSentTotal;
     requestWeekFromApp(true);
     clickOriginalQuery();
+    // 兜底：点了查询却没发出请求（按钮被禁用/页面没反应）1.8 秒就收；最多转 8 秒
+    clearTimeout(state.refreshTimer);
+    state.refreshTimer = setTimeout(function () {
+      if (!state.refreshing) return;
+      if (state.kbSentTotal === sentBefore && !state.auto.probe) { finishLoading(); return; }
+      state.refreshTimer = setTimeout(function () { if (state.refreshing) finishLoading(); }, 6200);
+    }, 1800);
+  }
+
+  // 请求失败（断网、教务挂了、返回的不是课表）：手动刷新的转圈稍等一下就收，原有课程保留
+  function onKbFail(k) {
+    autoLog("请求失败 " + k);
+    if (!state.refreshing || state.auto.probe) return;
+    var wait = Math.max(0, 450 - (mono() - state.refreshAt));
+    setTimeout(function () {
+      if (state.refreshing && state.kbPending <= 0 && !state.auto.probe) finishLoading();
+    }, wait);
   }
 
   function hasOption(sel, v) {
@@ -858,15 +883,19 @@
       var xhr = this;
       if (xhr.__yhkjUrl && /kb|xskbcx|xsgrkb/i.test(xhr.__yhkjUrl)) {
         var key = reqSemKey(xhr.__yhkjUrl, body);
+        var gotKb = false;
         xhr.addEventListener("load", function () {
           try {
             if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
               var json = JSON.parse(xhr.responseText);
-              if (json && Array.isArray(json.kbList)) handleKbJson(json, key);
+              if (json && Array.isArray(json.kbList)) { gotKb = true; handleKbJson(json, key); }
             }
           } catch (e) {}
         });
-        xhr.addEventListener("loadend", function () { state.kbPending--; });
+        xhr.addEventListener("loadend", function () {
+          state.kbPending--;
+          if (!gotKb) onKbFail(key);
+        });
         onKbSend(key);
         try {
           return origSend.apply(this, arguments);
@@ -1353,6 +1382,7 @@
 
   function onKbSend(k) {
     state.kbPending++;
+    state.kbSentTotal++;
     autoLog("请求 " + k);
     var a = state.auto;
     if (a.probe === k) a.seen = true;
@@ -1527,7 +1557,7 @@
       ".ykb-card .prog { position:absolute; left:0; right:0; top:0; background:rgba(255,255,255,0.18); pointer-events:none; }",
       ".ykb-card .nm { position:relative; z-index:1; font-size:11px; font-weight:600; line-height:13.5px; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
       ".ykb-card .ft { position:relative; z-index:1; display:flex; flex-direction:column; gap:1px; margin-top:2px; min-width:0; }",
-      ".ykb-card .rm { font-size:10px; line-height:12px; font-weight:500; opacity:0.95; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
+      ".ykb-card .rm { font-size:11.5px; line-height:13.5px; font-weight:600; letter-spacing:-0.1px; opacity:0.97; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
       ".ykb-card .tc { font-size:9.5px; line-height:12px; font-weight:400; opacity:0.86; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
       ".ykb-card.multi .ft > :last-child { padding-right:13px; }",
       ".ykb-card .more { position:absolute; z-index:2; right:2px; bottom:2px; font-size:9px; font-weight:600; line-height:12.5px; padding:0 3px; border-radius:3.5px; background:rgba(0,0,0,0.24); }",
@@ -2805,9 +2835,9 @@
 
         var span = rEnd - rStart;
         var inner = span * ROW_PX - 2 - 7 - (grp.length > 1 ? 2 : 0);
-        var roomLines = primary.room ? (span <= 1 ? 1 : 2) : 0;
+        var roomLines = primary.room ? (span <= 1 ? 1 : (span >= 3 ? 3 : 2)) : 0;
         var hasTc = !!primary.teacher;
-        var footH = (roomLines ? roomLines * 12 : 0) + (hasTc ? 12 : 0) + (roomLines && hasTc ? 1 : 0) + ((roomLines || hasTc) ? 2 : 0);
+        var footH = (roomLines ? roomLines * 13.5 : 0) + (hasTc ? 12 : 0) + (roomLines && hasTc ? 1 : 0) + ((roomLines || hasTc) ? 2 : 0);
         var nameLines = Math.max(1, Math.floor((inner - footH) / 13.5));
 
         // 今日实时状态：正在上课高亮 + 进度蒙层；今天已下课柔和弱化
@@ -2927,6 +2957,10 @@
     setSidePanesVisible(false);
     syncTopBar();
     syncThreePanes(state.selectedWeek - 1, state.selectedWeek, state.selectedWeek + 1);
+    if (state.renderPending && !gestureHolding()) {
+      state.renderPending = false;
+      render();
+    }
   }
 
   function animateToWeek(fromW, toW, startDx, duration) {
@@ -2956,7 +2990,23 @@
     };
   }
 
+  // 手指是否正按在课表上（2.5 秒没有任何触摸事件就当已松手，防止松手事件丢失后永远不重画）
+  function gestureHolding() {
+    return !!state.gestureBusy && mono() - (state.gestureAt || 0) < 2500;
+  }
+
   function render() {
+    // 手指按着（拖周、下拉、滑动）时不重画，等松手再画；万一松手事件丢了，2.5 秒后照常画
+    if (gestureHolding() && state.ui && !state.showOriginal) {
+      state.renderPending = true;
+      clearTimeout(state.pendingRenderTimer);
+      state.pendingRenderTimer = setTimeout(function () {
+        if (state.renderPending) { state.renderPending = false; render(); }
+      }, 2600);
+      return;
+    }
+    state.gestureBusy = false;
+    state.renderPending = false;
     ensureShadow();
     var floatBtn = qShadow("#" + FLOAT_ID);
 
@@ -3054,13 +3104,20 @@
     };
 
     root.addEventListener("touchstart", function (e) {
+      // 第二根手指按下 / 弹层打开：先把进行中的手势归位，避免下拉停在半空
       if (!e.touches || e.touches.length !== 1 || qShadow("#" + MODAL_ID)) {
+        if (g.active) finishGesture(true);
         g.active = false;
         return;
       }
+      if (g.active) finishGesture(true);
+      // 事件直接监听在手指按下的元素上：就算它中途被重画替换掉，后续的移动/松手也不会丢
+      watchTarget(e.target);
       if (state.slideAnim) finishSlideNow();
       var t = e.touches[0];
       g.active = true;
+      state.gestureBusy = true;
+      state.gestureAt = mono();
       g.mode = "";
       g.x = t.clientX;
       g.y = t.clientY;
@@ -3074,8 +3131,11 @@
       g.samples = [[mono(), t.clientX, t.clientY]];
     }, { passive: true });
 
-    root.addEventListener("touchmove", function (e) {
+    function onMove(e) {
+      if (e.__ykbSeen) return;
+      e.__ykbSeen = true;
       if (!g.active || !e.touches || e.touches.length !== 1) return;
+      state.gestureAt = mono();
       var t = e.touches[0];
       var dx = t.clientX - g.x;
       var dy = t.clientY - g.y;
@@ -3083,7 +3143,11 @@
       if (g.samples.length > 8) g.samples.shift();
 
       if (!g.mode) {
-        if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return;
+        if (Math.abs(dx) < 7 && Math.abs(dy) < 7) {
+          // 顶部往下的前几像素就拦住，别让 WebView 先把这一下当成滚动抢走
+          if (g.canPull && dy > 0 && dy >= Math.abs(dx) && e.cancelable) e.preventDefault();
+          return;
+        }
         if (Math.abs(dx) > Math.abs(dy) * 1.12) {
           g.mode = "h";
           setSidePanesVisible(true);
@@ -3127,14 +3191,52 @@
         var atBot = ui.scroll.scrollTop + ui.scroll.clientHeight >= ui.scroll.scrollHeight - 1;
         if ((dy > 0 && atTop) || (dy < 0 && atBot)) e.preventDefault();
       }
-    }, { passive: false });
+    }
+
+    function onEnd(e) {
+      if (e.__ykbSeen) return;
+      e.__ykbSeen = true;
+      finishGesture(false);
+    }
+
+    function onCancel(e) {
+      if (e.__ykbSeen) return;
+      e.__ykbSeen = true;
+      finishGesture(true);
+    }
+
+    var watched = null;
+    function watchTarget(el) {
+      if (watched === el) return;
+      if (watched) {
+        watched.removeEventListener("touchmove", onMove, { passive: false });
+        watched.removeEventListener("touchend", onEnd, { passive: true });
+        watched.removeEventListener("touchcancel", onCancel, { passive: true });
+      }
+      watched = el && el !== root && el.addEventListener ? el : null;
+      if (watched) {
+        watched.addEventListener("touchmove", onMove, { passive: false });
+        watched.addEventListener("touchend", onEnd, { passive: true });
+        watched.addEventListener("touchcancel", onCancel, { passive: true });
+      }
+    }
+
+    root.addEventListener("touchmove", onMove, { passive: false });
 
     function finishGesture(cancelled) {
       if (!g.active) return;
       var mode = g.mode;
       g.active = false;
       g.mode = "";
+      state.gestureBusy = false;
+      finishGestureMode(mode, cancelled);
+      if (state.renderPending && !state.slideAnim) {
+        state.renderPending = false;
+        render();
+      }
+    }
 
+    function finishGestureMode(mode, cancelled) {
       if (mode === "h") {
         var vx = !cancelled ? releaseVelocity(g.samples, 1) : 0;
         // 停顿后松手（vx===0）需要拖过 42% 屏宽才翻周；连贯轻拂则按速度或 24% 屏宽翻周
@@ -3169,8 +3271,8 @@
       }
     }
 
-    root.addEventListener("touchend", function () { finishGesture(false); }, { passive: true });
-    root.addEventListener("touchcancel", function () { finishGesture(true); }, { passive: true });
+    root.addEventListener("touchend", onEnd, { passive: true });
+    root.addEventListener("touchcancel", onCancel, { passive: true });
   }
 
   // ---- 页面同步与观察器 ----
@@ -3252,6 +3354,7 @@
       if (!state.userPickedWeek) state.selectedWeek = autoWeek();
     }
     if (!state.ui || state.showOriginal) return;
+    if (gestureHolding()) { state.renderPending = true; return; }
     if (!state.slideAnim) {
       syncTopBar();
       // 若正在看本周，每分钟同步一次卡片的上课进度与已下课弱化状态

@@ -64,7 +64,9 @@
     // 正方是 POST，学年学期在请求体里
     // delay=毫秒：模拟教务响应慢（请求马上发出去，服务器晚点回；第一次加载用 delay0）
     var delay = window.__queryCount > 1 ? parseInt(q.get("delay") || "0", 10) : parseInt(q.get("delay0") || "0", 10);
-    x.open("POST", (HAVE[xnm + "-" + xqm] ? "kb-" + xnm + "-" + xqm : "kb-empty") + ".json?xskbcx" + (delay ? "&sleep=" + delay : ""));
+    // refail=1：第一次之后的查询都失败（模拟断网/教务挂了，服务器回 404）
+    var failNow = q.get("refail") && window.__queryCount > 1;
+    x.open("POST", (failNow ? "kb-missing" : (HAVE[xnm + "-" + xqm] ? "kb-" + xnm + "-" + xqm : "kb-empty")) + ".json?xskbcx" + (delay ? "&sleep=" + delay : ""));
     x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
     kb.textContent = "";
     x.onload = function () {
