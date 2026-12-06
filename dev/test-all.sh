@@ -14,9 +14,12 @@ for f in patch/core/about.js patch/features/*/*.js; do
 done
 python3 -m py_compile patch/apply.py patch/release_info.py server/server.py server/zdelta.py || fail=1
 for f in build.sh dev/*.sh; do bash -n "$f" || { echo "✗ $f"; fail=1; }; done
-python3 -c "
-s = open('server/page.html', encoding='utf-8').read()
-open('/tmp/zhgc-page-check.js', 'w').write(s[s.index('<script>') + 8:s.index('</script>')])" && node --check /tmp/zhgc-page-check.js || fail=1
+for f in server/page.html server/admin.html; do
+  python3 -c "
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+open('/tmp/zhgc-page-check.js', 'w').write(s[s.index('<script>') + 8:s.index('</script>')])" "$f" && node --check /tmp/zhgc-page-check.js || { echo "✗ $f"; fail=1; }
+done
 rm -f /tmp/zhgc-page-check.js
 [ $fail -eq 0 ] && echo "✓ 都没问题"
 

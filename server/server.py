@@ -8,15 +8,21 @@
      latest.json / test/latest.json      App「我的 → 关于 → 检查更新」读这两个，装编号大的那个
      zhgc-patch-<编号>.apk               安装包
      patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
-     （首页）                             状态、安装包下载链接（第一次装用手机浏览器打开）
-     check（POST）                        马上去看一次 GitHub
+     （首页）+ info.json                  普通用户的下载页：只有正式版的下载（第一次装用手机浏览器打开）
+     admin/                              管理页（第一次打开网页时设置管理员账号，以后登录）：状态、测试版、打包日志、
+                                         马上检查、用新版发正式版、学校接口地址；admin/ 下面别的地址都要先登录
+学校接口地址可以换成另一台服务器上反向代理到学校的地址（SCHOOL_API_BASE，或者在管理页里改）：学校只认某些 IP 的时候用。
 
 /data 里放：
   local-patch.keystore   签名文件（从 Mac 上拷过来，必须跟手机上装的是同一个）
   base.apk               学校原版 APK（没有就从学校官网的下载接口下载）
   repo/  www/  logs/  state.json   程序自己用
+  settings.json          管理页里改的设置（学校接口地址）
+  admin.json             管理员账号（第一次打开网页时设置，密码只存加盐哈希；忘了密码就删掉它，再打开网页重新设置）
+  admin.key              管理页登录用的随机密钥（自己生成，删了大家要重新登录）
 """
 import hashlib
+import hmac
 import html
 import json
 import os
@@ -26,8 +32,9 @@ import subprocess
 import threading
 import time
 import urllib.request
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import zdelta
 
@@ -45,7 +52,14 @@ KEEP = max(1, int(os.environ.get("KEEP", "3")))
 GIT_TRIES = max(1, int(os.environ.get("GIT_TRIES", "3")))
 LS_TIMEOUT = int(os.environ.get("GIT_LS_TIMEOUT", "40"))
 FETCH_TIMEOUT = int(os.environ.get("GIT_FETCH_TIMEOUT", "180"))
-BASE_API = os.environ.get("BASE_API", "https://i.cqpue.edu.cn/business-center-front/cConfigInfo/getLatestVersion")
+SCHOOL_ORIGIN = "https://i.cqpue.edu.cn"
+SCHOOL_VERSION_PATH = "/business-center-front/cConfigInfo/getLatestVersion"
+# 学校接口地址：学校只认某些 IP 的时候，换成另一台服务器上反向代理到 https://i.cqpue.edu.cn 的地址
+# （比如 https://example.com/cqpue-proxy，nginx 配置见 server/README.md）。空着就直连学校。
+# 管理页里改过以后以管理页的为准（存在 settings.json）
+SCHOOL_API_BASE = os.environ.get("SCHOOL_API_BASE", "").strip().rstrip("/")
+SESSION_DAYS = 30      # 管理页登录记住几天
+PBKDF2_ITER = 200000   # 管理员密码哈希的迭代次数
 BUILD_TOOLS = os.environ.get("BUILD_TOOLS", "/usr/bin")
 
 KEYSTORE = os.path.join(DATA, "local-patch.keystore")
@@ -56,6 +70,9 @@ REPO = os.path.join(DATA, "repo")
 WWW = os.path.join(DATA, "www")
 LOGS = os.path.join(DATA, "logs")
 STATE_FILE = os.path.join(DATA, "state.json")
+SETTINGS_FILE = os.path.join(DATA, "settings.json")
+ADMIN_KEY_FILE = os.path.join(DATA, "admin.key")
+ACCOUNT_FILE = os.path.join(DATA, "admin.json")
 CHANNEL_NAME = {"stable": "正式版", "test": "测试版"}
 # 这些不会进 App：提交只改了它们，就不重新打包（也就不会让手机白更新一次）。
 # 别的文件都算会影响 App，包括以后新加的：宁可多打一次，也不漏打。
@@ -77,6 +94,7 @@ state = {"channels": {}, "last_check": "", "last_check_ts": 0, "next_check": 0, 
 # base_sha：正式版用的原版 APK 的 SHA-256；apk_versions：原版 APK 的 SHA-256 → 版本号（打包时从解包结果读）；
 # next_base：学校出的新版本 {version, sha, since}，有它的时候测试版用它打
 results = []  # 这一轮检查做了什么，检查完写进 state["last_result"]
+settings = {}  # 管理页里改的设置：school_api（有这个键就以它为准，空字符串 = 直连学校）
 
 
 def set_phase(phase, building=""):
@@ -117,6 +135,22 @@ def load_state():
         # 记了看过这个提交、却没打完也没说不用打（以前的版本在打包前就记了，打包时重启了）：重新处理
         if c.get("head") and c.get("head") != c.get("commit") and not c.get("error") and not c.get("note"):
             c["head"] = ""
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            settings.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+
+
+def save_settings():
+    with lock:
+        tmp = SETTINGS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(settings, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, SETTINGS_FILE)
 
 
 def www_dir(ch):
@@ -195,8 +229,36 @@ def base_version():
     return state.get("apk_versions", {}).get(state.get("base_sha", ""), "") or state.get("base_version", "")
 
 
+def school_base():
+    """学校接口地址（结尾没有 /）：管理页改过的、.env 里的 SCHOOL_API_BASE，都没有就是学校自己的。"""
+    base = settings["school_api"] if "school_api" in settings else SCHOOL_API_BASE
+    return base or SCHOOL_ORIGIN
+
+
+def check_base(url):
+    """管理页填的学校接口地址对不对：返回错误（空 = 没问题）。空着 = 直连学校。"""
+    if not url:
+        return ""
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname or u.query or u.fragment:
+        return "要填完整的 http(s):// 地址，比如 https://example.com/cqpue-proxy"
+    return ""
+
+
+def school_latest():
+    """问学校最新的版本：返回接口里的 content（version、androidUrl……）。
+    学校接口地址换过的话，下载地址在学校域名下面的也换成经过它的（在别的域名上就直接下载）。"""
+    base = school_base()
+    info = fetch_json(base + SCHOOL_VERSION_PATH).get("content") or {}
+    url = str(info.get("androidUrl") or "")
+    if base != SCHOOL_ORIGIN and url.startswith(SCHOOL_ORIGIN + "/"):
+        info = dict(info, androidUrl=base + url[len(SCHOOL_ORIGIN):])
+    return info
+
+
 def download_apk(url, dest):
     tmp = dest + ".tmp"
+    url = quote(url, safe=":/?#[]@!$&'()*+,;=%~")  # 文件名里有中文的话转成 %XX（已经转过的不动）
     req = urllib.request.Request(url, headers={"User-Agent": "zhgc-update"})
     with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
         shutil.copyfileobj(r, f)
@@ -215,15 +277,20 @@ def ensure_base():
         return
     state["school_checked"] = time.time()  # 成功失败都隔一会儿再问，别老去敲学校的服务器
     try:
-        info = fetch_json(BASE_API).get("content") or {}
+        info = school_latest()
         state["school_version"] = str(info.get("version") or "")
+        state["school_error"] = ""
     except Exception as e:  # 学校接口连不上不影响打包
         info = {}
-        log(f"学校版本接口：{e}")
+        state["school_error"] = str(e)[-300:]
+        log(f"学校版本接口（{school_base()}）：{e}")
+    state["school_ts"] = time.time()
     url = info.get("androidUrl")
     if not have:
         if not url:
-            raise RuntimeError("没有 /data/base.apk，学校官网接口也没拿到下载地址。把原版 APK 放到 data/base.apk")
+            why = f"（{state['school_error']}）" if state.get("school_error") else ""
+            raise RuntimeError(f"没有 /data/base.apk，学校官网接口也没拿到下载地址{why}。"
+                               "把原版 APK 放到 data/base.apk，或者在管理页改学校接口地址")
         log(f"下载学校原版 APK {state['school_version']}：{url}")
         download_apk(url, BASE_APK)
         return
@@ -244,6 +311,7 @@ def ensure_base():
         download_apk(url, NEXT_APK)
     except Exception as e:
         log(f"下载学校 App 新版本失败，过一会儿再试：{e}")
+        state["school_error"] = f"下载新版本失败：{str(e)[-260:]}"
         state["school_checked"] = 0
         return
     state["next_base"] = {"version": state["school_version"], "sha": sha256_file(NEXT_APK), "since": time.time()}
@@ -277,6 +345,19 @@ def promote():
     save_state()
     wake.set()
     return ""
+
+
+def try_school():
+    """管理页改了学校接口以后马上试一次：返回 (学校最新的版本, 错误)。"""
+    state["school_ts"] = time.time()
+    try:
+        info = school_latest()
+    except Exception as e:
+        state["school_error"] = str(e)[-300:]
+        return "", state["school_error"]
+    v = str(info.get("version") or "")
+    state.update(school_version=v, school_error="" if v else "学校接口的返回里没有版本号")
+    return v, state["school_error"]
 
 
 def remote_heads():
@@ -590,8 +671,14 @@ def force_recheck():
 
 
 # ---------------- HTTP ----------------
-PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html")
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE_FILE = os.path.join(HERE, "page.html")    # 普通用户的下载页
+ADMIN_PAGE = os.path.join(HERE, "admin.html")  # 管理页
 LOG_RE = re.compile(r"logs/(\d{8}-\d{6}-(?:stable|test)\.log)")
+COOKIE = "zhgc_admin"
+LOGIN_MAX, LOGIN_WINDOW = 5, 900  # 同一个 IP 15 分钟里输错 5 次，先不让试了
+login_fails = {}  # IP → [输错几次, 第一次输错的时间]
+_admin_secret = None
 
 
 def safe_repo():
@@ -660,7 +747,127 @@ def status_view():
         "poll": POLL, "repo": safe_repo(), "base_version": base_version(),
         "school_version": state.get("school_version", ""), "disk_free": free, "channels": chans,
         "next_base": next_view(),
+        "school": {"base": school_base(), "origin": SCHOOL_ORIGIN, "error": state.get("school_error", ""),
+                   "ts": state.get("school_ts", 0)},
     }
+
+
+def public_view():
+    """普通用户的下载页用：只有正式版的下载信息（测试版、状态、日志这些在管理页）。
+    setup：还没设置管理员账号，下载页上先让设置。"""
+    acct, broken = load_account()
+    info = published("stable")
+    stable = {k: info.get(k) for k in ("version", "semver", "time", "size", "apk", "app_version", "message")} if info else None
+    return {"stable": stable, "setup": not acct and not broken}
+
+
+def load_account():
+    """管理员账号：返回 (账号, 出错原因)。没有 admin.json = 还没设置（第一次打开网页时设置）。"""
+    try:
+        with open(ACCOUNT_FILE, encoding="utf-8") as f:
+            a = json.load(f)
+        if not (isinstance(a, dict) and a.get("user") and a.get("salt") and a.get("hash")):
+            raise ValueError("里面缺东西")
+        return a, ""
+    except FileNotFoundError:
+        return None, ""
+    except (OSError, ValueError) as e:
+        return None, f"服务器上的 data/admin.json 坏了（{e}）：删掉它，再打开网页重新设置管理员账号"
+
+
+def hash_password(password, salt, iters):
+    return hashlib.pbkdf2_hmac("sha256", str(password).encode(), bytes.fromhex(salt), int(iters)).hex()
+
+
+def setup_account(user, password):
+    """第一次设置管理员账号：返回 (HTTP 状态码, 错误)。已经有账号就不让设置（要重来只能删掉 data/admin.json）。"""
+    user, password = str(user).strip(), str(password)
+    acct, broken = load_account()
+    if acct or broken:
+        return 409, broken or "已经设置过管理员账号了，直接登录"
+    if not user or len(user) > 32 or any(c.isspace() for c in user):
+        return 400, "账号不能空着、不能有空格，最多 32 个字"
+    if not 8 <= len(password) <= 200:
+        return 400, "密码至少 8 位"
+    salt = os.urandom(16).hex()
+    data = json.dumps({"user": user, "salt": salt, "iter": PBKDF2_ITER, "hash": hash_password(password, salt, PBKDF2_ITER),
+                       "created": now()}, ensure_ascii=False)
+    tmp = f"{ACCOUNT_FILE}.{os.getpid()}-{threading.get_ident()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(data)
+    try:
+        os.link(tmp, ACCOUNT_FILE)  # 已经有了就失败：两个人同时设置，只有一个能成
+    except FileExistsError:
+        return 409, "已经设置过管理员账号了，直接登录"
+    except OSError:  # 不支持硬链接的文件系统：直接独占创建
+        try:
+            fd = os.open(ACCOUNT_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return 409, "已经设置过管理员账号了，直接登录"
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+    finally:
+        os.remove(tmp)
+    log(f"设置了管理员账号 {user}")
+    return 200, ""
+
+
+def session_key(acct):
+    """签登录 cookie 的密钥：data/admin.key（第一次自己生成）+ 账号和密码哈希。改了账号密码，以前的登录全部失效。"""
+    global _admin_secret
+    if _admin_secret is None:
+        try:
+            with open(ADMIN_KEY_FILE, "rb") as f:
+                secret = f.read()
+        except OSError:
+            secret = b""
+        if len(secret) < 32:
+            secret = os.urandom(32)
+            fd = os.open(ADMIN_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(secret)
+        _admin_secret = secret
+    return hmac.new(_admin_secret, (acct["user"] + "\0" + acct["hash"]).encode(), hashlib.sha256).digest()
+
+
+def make_token(acct):
+    exp = str(int(time.time()) + SESSION_DAYS * 86400)
+    return exp + "." + hmac.new(session_key(acct), exp.encode(), hashlib.sha256).hexdigest()
+
+
+def token_ok(token, acct):
+    exp, _, sig = (token or "").partition(".")
+    if not acct or not exp.isdigit() or int(exp) < time.time():
+        return False
+    return hmac.compare_digest(sig, hmac.new(session_key(acct), exp.encode(), hashlib.sha256).hexdigest())
+
+
+def login_check(ip, user, password):
+    """登录：返回 (HTTP 状态码, 错误)，(200, "") 就是登录成功。"""
+    acct, broken = load_account()
+    if not acct:
+        return 409, broken or "还没设置管理员账号"
+    t = time.time()
+    f = login_fails.get(ip)
+    if f and t - f[1] >= LOGIN_WINDOW:
+        login_fails.pop(ip, None)
+        f = None
+    if f and f[0] >= LOGIN_MAX:
+        return 429, f"输错太多次了，{max(1, round((LOGIN_WINDOW - (t - f[1])) / 60))} 分钟后再试"
+    ok_user = hmac.compare_digest(str(user).strip().encode(), acct["user"].encode())
+    ok_pass = hmac.compare_digest(hash_password(password, acct["salt"], acct.get("iter", PBKDF2_ITER)), acct["hash"])
+    if ok_user and ok_pass:
+        login_fails.pop(ip, None)
+        return 200, ""
+    if f:
+        f[0] += 1
+    else:
+        if len(login_fails) > 1000:
+            login_fails.clear()
+        login_fails[ip] = [1, t]
+    log(f"管理页登录失败：{ip}")
+    return 401, "账号或密码不对"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -683,6 +890,33 @@ class Handler(BaseHTTPRequestHandler):
         if not head:
             self.wfile.write(body)
 
+    def send_json(self, code, obj, head=False, extra=None):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        return self.send(code, body, "application/json; charset=utf-8", head, {"Cache-Control": "no-store", **(extra or {})})
+
+    def send_page(self, path, head=False):
+        with open(path, "rb") as f:
+            return self.send(200, f.read(), "text/html; charset=utf-8", head, {"Cache-Control": "no-store"})
+
+    def authed(self):
+        acct = load_account()[0]
+        if not acct:
+            return False
+        try:
+            m = SimpleCookie(self.headers.get("Cookie") or "").get(COOKIE)
+        except CookieError:
+            return False
+        return bool(m) and token_ok(m.value, acct)
+
+    def need_login(self, head=False):
+        """没登录：401，告诉页面该显示登录框、设置账号，还是 admin.json 坏了。"""
+        acct, broken = load_account()
+        return self.send_json(401, {"login": True, "setup": not acct and not broken, "broken": broken}, head)
+
+    def cookie(self, value, max_age):
+        secure = "; Secure" if PUBLIC_URL.startswith("https://") else ""
+        return f"{COOKIE}={value}; Path={PREFIX}admin/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
+
     def do_HEAD(self):
         self.do_GET(head=True)
 
@@ -693,18 +927,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(301, b"", head=head, extra={"Location": PREFIX})
             return self.send(404, b"not found", head=head)
         if rel in ("", "index.html"):
-            with open(PAGE_FILE, "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8", head, {"Cache-Control": "no-store"})
-        if rel == "status.json":
-            body = json.dumps(status_view(), ensure_ascii=False).encode("utf-8")
-            return self.send(200, body, "application/json; charset=utf-8", head, {"Cache-Control": "no-store"})
-        m = LOG_RE.fullmatch(rel)
-        if m:
-            path = os.path.join(LOGS, m.group(1))
-            if not os.path.isfile(path):
-                return self.send(404, "日志已经清掉了".encode("utf-8"), head=head)
-            with open(path, "rb") as f:
-                return self.send(200, f.read(), "text/plain; charset=utf-8", head, {"Cache-Control": "no-store"})
+            return self.send_page(PAGE_FILE, head)
+        if rel == "info.json":
+            return self.send_json(200, public_view(), head)
+        if rel == "admin":
+            return self.send(301, b"", head=head, extra={"Location": PREFIX + "admin/"})
+        if rel == "admin/":
+            return self.send_page(ADMIN_PAGE, head)  # 没登录时页面自己显示登录框（还没有账号就显示设置账号）
+        if rel.startswith("admin/"):
+            if not self.authed():
+                return self.need_login(head)
+            sub = rel[len("admin/"):]
+            if sub == "status.json":
+                return self.send_json(200, status_view(), head)
+            m = LOG_RE.fullmatch(sub)
+            if m:
+                path = os.path.join(LOGS, m.group(1))
+                if not os.path.isfile(path):
+                    return self.send(404, "日志已经清掉了".encode("utf-8"), head=head)
+                with open(path, "rb") as f:
+                    return self.send(200, f.read(), "text/plain; charset=utf-8", head, {"Cache-Control": "no-store"})
+            return self.send(404, b"not found", head=head)
         m = re.fullmatch(r"(test/)?(latest\.json|zhgc-(?:patch|kebiao)-\d+\.apk|patches/[0-9a-f]{16}-\d+\.zdelta)", rel)
         if not m:
             return self.send(404, b"not found", head=head)
@@ -723,18 +966,59 @@ class Handler(BaseHTTPRequestHandler):
             with open(path, "rb") as f:
                 shutil.copyfileobj(f, self.wfile)
 
+    def read_json(self):
+        """管理页的 POST 只收 JSON：别的网站上的表单发不了 JSON，挡住跨站请求。不对就返回 None。"""
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            return None
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(n) or b"{}") if 0 <= n <= 8192 else None
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
     def do_POST(self):
         rel = self.rel()
-        if rel == "promote":
-            why = promote()
-            body = json.dumps({"ok": not why, "error": why}, ensure_ascii=False).encode("utf-8")
-            return self.send(200 if not why else 409, body, "application/json; charset=utf-8")
-        if rel != "check":
+        if not rel or not rel.startswith("admin/"):
             return self.send(404, b"not found")
-        wake.set()
-        if "application/json" in (self.headers.get("Accept") or ""):
-            return self.send(200, b'{"ok":true}', "application/json; charset=utf-8")
-        self.send(303, b"", extra={"Location": PREFIX})
+        data = self.read_json()
+        if data is None:
+            return self.send_json(415, {"error": "只收 JSON"})
+        sub = rel[len("admin/"):]
+        if sub in ("login", "setup"):
+            ip = self.client_address[0]
+            if sub == "setup":
+                code, why = setup_account(data.get("user", ""), data.get("password", ""))
+            else:
+                code, why = login_check(ip, data.get("user", ""), data.get("password", ""))
+            if code != 200:
+                return self.send_json(code, {"error": why})
+            log(f"管理页登录：{ip}")
+            token = make_token(load_account()[0])
+            return self.send_json(200, {"ok": True}, extra={"Set-Cookie": self.cookie(token, SESSION_DAYS * 86400)})
+        if sub == "logout":
+            return self.send_json(200, {"ok": True}, extra={"Set-Cookie": self.cookie("", 0)})
+        if not self.authed():
+            return self.need_login()
+        if sub == "check":
+            wake.set()
+            return self.send_json(200, {"ok": True})
+        if sub == "promote":
+            why = promote()
+            return self.send_json(200 if not why else 409, {"ok": not why, "error": why})
+        if sub == "school":
+            url = str(data.get("base", "")).strip().rstrip("/")
+            why = check_base(url)
+            if why:
+                return self.send_json(400, {"error": why})
+            settings["school_api"] = "" if url == SCHOOL_ORIGIN else url
+            save_settings()
+            log(f"学校接口地址改成 {school_base()}")
+            version, err = try_school()
+            state["school_checked"] = 0  # 下一轮检查用新地址再问一次（学校出了新版本就下载）
+            save_state()
+            return self.send_json(200, {"ok": True, "base": school_base(), "version": version, "error": err})
+        return self.send(404, b"not found")
 
 
 def main():
@@ -746,8 +1030,11 @@ def main():
     for d in (WWW, LOGS):
         os.makedirs(d, exist_ok=True)
     load_state()
+    load_settings()
     threading.Thread(target=loop, daemon=True).start()
     log(f"更新服务器：端口 {PORT}，对外地址 {PUBLIC_URL}，代码 {REPO_URL}（{BRANCHES}），每 {POLL} 秒检查")
+    acct, broken = load_account()
+    log(f"学校接口：{school_base()}；管理页：" + (f"账号 {acct['user']}" if acct else broken or "还没设置管理员账号，第一次打开网页时设置"))
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
 

@@ -15,7 +15,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA = tempfile.mkdtemp()
-os.environ.update(DATA_DIR=DATA, KS_PASS="123456", BASE_API="http://127.0.0.1:9/", POLL_SECONDS="180", GIT_TRIES="3")
+os.environ.update(DATA_DIR=DATA, KS_PASS="123456", SCHOOL_API_BASE="http://127.0.0.1:9", POLL_SECONDS="180", GIT_TRIES="3")
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import server as sv  # noqa: E402
 

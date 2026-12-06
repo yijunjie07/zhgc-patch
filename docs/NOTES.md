@@ -83,8 +83,12 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 ## 一键更新（可选，见 server/README.md）
 
 - 服务器上的容器（`server/server.py`）每 3 分钟 `git ls-remote` 看一次仓库：`main` → 正式版（`www/latest.json`），`test` → 测试版（`www/test/latest.json`，版本后面带「测试版」，`apk` 写成 `test/…`）。打包就是在容器里跑仓库的 `build.sh`，环境变量传 `UPDATE_URL`（= `PUBLIC_URL`）、签名文件、`PATCH_LABEL`。`test` 跟 `main` 是同一个提交（已经合并）时撤下测试版。
-- 连 GitHub（`git ls-remote`、`git fetch`）走 `git_net`：网络问题（超时、连不上、解析不了域名……见 `NET_WORDS`）每轮最多试 `GIT_TRIES`（3）次，还不行抛 `NetError`，状态里记 `net`（连续几次），首页显示成橙色「连不上 GitHub」，隔 1、2……分钟（最多 `POLL`）再试；别的错误（地址写错、仓库不存在）直接算出错（红色）。测试：`dev/core/test-server.py`。
-- 只在 `PUBLIC_URL` 的路径下面提供文件，路径就是访问口令。首页（`server/page.html`）每几秒读一次 `status.json`，显示正在做什么、上次检查的结果、两个版本、打包失败的原因（完整日志在 `logs/…`）；「马上检查」是 `POST check`。
+- 连 GitHub（`git ls-remote`、`git fetch`）走 `git_net`：网络问题（超时、连不上、解析不了域名……见 `NET_WORDS`）每轮最多试 `GIT_TRIES`（3）次，还不行抛 `NetError`，状态里记 `net`（连续几次），管理页显示成橙色「连不上 GitHub」，隔 1、2……分钟（最多 `POLL`）再试；别的错误（地址写错、仓库不存在）直接算出错（红色）。测试：`dev/core/test-server.py`。
+- 只在 `PUBLIC_URL` 的路径下面提供文件，路径就是访问口令。网页分两个：
+  - 下载页（首页，`server/page.html`）给普通用户：读 `info.json`（只有正式版的版本、大小、安装包地址），写着怎么装。`info.json` 的 `setup` 为真（还没有管理员账号）时，最上面显示「设置管理员账号」，`POST admin/setup` 成功就顺便登录、跳到管理页。
+  - 管理页（`admin/`，`server/admin.html`）：管理员账号存在 `data/admin.json`（`user`、`salt`、PBKDF2 的 `hash`），第一次打开网页时设置（`setup_account`：已经有了就 409，用硬链接保证同时设置只有一个成功；坏了就不让设置，写原因叫删掉重设）。登录是 `POST admin/login`，成功给一个签名 cookie（`过期时间.HMAC`，密钥 = `data/admin.key` + 账号和密码哈希，所以重新设置账号以前的登录就失效；`HttpOnly`、`SameSite=Strict`、只在 `admin/` 下面）。没登录时 `admin/status.json` 回 401，带 `setup`（该设置账号）/ `broken`（admin.json 坏了的原因），页面按它显示登录框、设置账号或原因。`admin/` 下面别的都要登录：每几秒读一次 `admin/status.json`，显示正在做什么、上次检查的结果、两个版本、打包失败的原因（完整日志在 `admin/logs/…`）；「马上检查」是 `POST admin/check`。管理页的 POST 只收 JSON（别的网站的表单发不了，挡跨站请求）。同一个 IP 15 分钟里输错 5 次先不让试。
+  - App 用的 `latest.json`、安装包、`patches/` 还是谁都能拿（知道路径就行）。
+- **学校接口地址**（`school_base()`）：默认 `https://i.cqpue.edu.cn`。学校只认某些 IP 的时候，换成另一台服务器上反向代理到学校的地址（`.env` 的 `SCHOOL_API_BASE`，或者管理页里改，存在 `data/settings.json`，以管理页的为准）。版本接口的 `androidUrl` 在学校域名下面的话也跟着换。改了以后马上问一次学校（`try_school`），状态里记 `school_error`。测试：`dev/core/test-server-web.py`（假的学校在本机）。
 - **什么时候重新打包**：拉到新提交后算「打包输入指纹」：git 里会进 App 的文件（除了 `docs/`、`dev/`、`server/`、`.github/`、`*.md`、`LICENSE`、`.gitignore`、`local.conf.example`，别的都算，包括以后新加的）+ 原版 APK + 打包设置（`PUBLIC_URL`、签名文件、别名、apktool 版本）。跟上次打包的一样就不打，只在页面上写一句；测试版的指纹跟正式版一样也不单独出。同一个指纹打包失败过不会反复重试，点「马上检查」会再试一次。
 - **打完才记**：每个版本的 `head`（看过的提交）只在打完包（成功或失败）、或者确定不用打的时候才记下来；打包时服务器重启了，下次会重新打。重启时（`load_state`）发现「记了看过、却没打完也没说明」的（以前的版本留下的），清掉重新处理。「马上检查」（`force_recheck`）把每个版本都重看一遍，打包用的东西没变就还是不打。
 
@@ -101,12 +105,12 @@ server/                     更新服务器（Docker）：自己拉代码打包�
   - 大小（5 Mbps）：只改课表页约 190 KB（0.3 秒）；改了 `about.js` / 课表的 `app_week.js` 约 1 MB；改了 smali 约 2.5 MB（classes3.dex 整个变）；完整包 37 MB（1 分钟）。apktool 每次打包都把当前时间写进文件头，所以 1000 多个文件头总是不一样，占了补丁里大约 50 KB。
 - 下载、安装用 App 自带的 `plus.downloader.createDownload(…, {filename:"_doc/update/"})` 和 `plus.runtime.install`，跟 App 自己的升级（`components/changeVersion.vue`）一样。App 有 `REQUEST_INSTALL_PACKAGES` 权限，`usesCleartextTraffic="true"`，所以服务器用 http 就行。
 - **版本号**：仓库根目录的 `VERSION`（`1.0.0` 这样）。改了 App 就加一：修 bug 加第三位，加功能加第二位。测试版显示「v1.1.0 测试版」。关于页写「补丁 v1.0.0」，网页上另外显示打包时间。
-- **新旧怎么比**：手机问 `latest.json`（补丁设置里打开了「接收测试版」的话还有 `test/latest.json`），比 `[主, 次, 修订, 正式版 1 / 测试版 0, 打包编号]`，装比自己新的里面最新的。打包编号 = 打包时间 `yyyymmddHHMMSS`。所以：版本号大的优先；同一个版本号，正式版比测试版新；再一样比打包时间（测试版改了几次、忘了改版本号都能更新）。测试的时候 `test` 分支要先把版本号加一，不然装着正式版的手机不会更新到测试版（服务器首页会提醒）。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
+- **新旧怎么比**：手机问 `latest.json`（补丁设置里打开了「接收测试版」的话还有 `test/latest.json`），比 `[主, 次, 修订, 正式版 1 / 测试版 0, 打包编号]`，装比自己新的里面最新的。打包编号 = 打包时间 `yyyymmddHHMMSS`。所以：版本号大的优先；同一个版本号，正式版比测试版新；再一样比打包时间（测试版改了几次、忘了改版本号都能更新）。测试的时候 `test` 分支要先把版本号加一，不然装着正式版的手机不会更新到测试版（服务器管理页会提醒）。`_doc/update/` 里已经装上的旧安装包（编号 ≤ 自己）打开关于页时删掉。
 - 安全靠安卓的签名校验：只有同一个 `local-patch.keystore` 签的 APK 能覆盖安装。
 
 ## App 更新以后
 
-服务器每小时问一次学校官网，出了新版本会自己下载、先用它打测试版（正式版不动），打好了在服务器首页点「用新版发正式版」才换，见 [server/README.md](../server/README.md)。测试版打包失败，就是补丁要跟着改：
+服务器每小时问一次学校官网，出了新版本会自己下载、先用它打测试版（正式版不动），打好了在服务器管理页点「用新版发正式版」才换，见 [server/README.md](../server/README.md)。测试版打包失败，就是补丁要跟着改：
 
 1. 从手机导出新的 `base.apk`（或者从学校官网下），运行 `./build.sh`。
 2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置，改 `apply.py` 里对应的常量：
