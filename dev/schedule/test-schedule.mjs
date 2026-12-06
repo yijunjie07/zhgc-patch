@@ -99,13 +99,14 @@ try {
     const nowDisplay = sr.querySelector("#ykb-now-line") && sr.querySelector("#ykb-now-line").style.display;
     const doneToday = sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card.done-today').length;
     const secBands = sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-sec-band').length;
+    const teachers = sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card .tc').length;
     const stackedShadow = sr.querySelector('[data-slot="c_1_0"]').style.boxShadow;
-    return { wk, sub, scrollTop: sc.scrollTop, locks: window.__locks, nowDisplay, doneToday, secBands, stackedShadow };
+    return { wk, sub, scrollTop: sc.scrollTop, locks: window.__locks, nowDisplay, doneToday, secBands, teachers, stackedShadow };
   })()`);
   check("打开第14周并锁住外层滚动", initInfo.wk === "第14周" && initInfo.locks.includes(true), JSON.stringify(initInfo));
   check("下午 14:20 打开自动滚到下午/晚课视野且显示当前时间红线", initInfo.scrollTop > 100 && initInfo.nowDisplay === "block", JSON.stringify(initInfo));
-  check("顶栏显示今日下一节课预告、已下课卡片降调、叠课露彩边且有午间/下午/晚间分隔带",
-    initInfo.sub === "17:30 Python程序设计 · 信息楼机房1" && initInfo.doneToday === 1 && initInfo.secBands === 3 && initInfo.stackedShadow.length > 0,
+  check("顶栏显示今日下一节课预告、已下课降调、叠课露彩边、卡片显示任课老师且无午间文字条",
+    initInfo.sub === "17:30 Python程序设计 · 信息楼机房1" && initInfo.doneToday === 1 && initInfo.secBands === 0 && initInfo.teachers >= 7 && initInfo.stackedShadow.length > 0,
     JSON.stringify(initInfo));
 
   // 测试「滑出一小段但停顿犹豫超过 100ms 再松手」：瞬时速度归零，不应误翻周

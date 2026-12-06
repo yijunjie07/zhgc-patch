@@ -19,10 +19,9 @@
     ["17:30", "18:15"], ["18:30", "19:15"], ["19:20", "20:05"]
   ];
   var PERIOD_COUNT = PERIOD_TIMES.length - 1;
-  // 时段分隔带：上午(1-4) / 午间(5-6) / 下午(7-10) / 晚间(11-13)
-  var SECTION_BREAKS = { 4: "午间", 6: "下午", 10: "晚间" };
+  // 这几节下面画分隔线，把上午(1-4) / 中午(5-6) / 下午(7-10) / 晚上(11-13) 轻轻分开
+  var SECTION_ENDS = { 4: true, 6: true, 10: true };
   var ROW_PX = 58;
-  var GAP_PX = 15;
   var AXIS_PX = 32;
   var PULL_TRIGGER = 48; // 阻尼后下拉超过这么多（px）松手就刷新
   var PULL_MAX = 92;
@@ -1436,28 +1435,6 @@
     }
   }
 
-  // ---- 网格纵轴几何（含午间 / 下午 / 晚间分隔带精确行号与纵坐标） ----
-  function gridRowsInfo(maxP) {
-    var pRow = [];
-    var pTop = [];
-    var breaks = [];
-    var parts = [];
-    var curRow = 1;
-    var curY = 0;
-    for (var p = 1; p <= maxP; p++) {
-      pRow[p] = curRow++;
-      pTop[p] = curY;
-      parts.push(ROW_PX + "px");
-      curY += ROW_PX;
-      if (SECTION_BREAKS[p] && p < maxP) {
-        breaks.push({ after: p, row: curRow++, top: curY, label: SECTION_BREAKS[p] });
-        parts.push(GAP_PX + "px");
-        curY += GAP_PX;
-      }
-    }
-    return { pRow: pRow, pTop: pTop, breaks: breaks, totalRows: curRow - 1, template: parts.join(" "), totalHeight: curY };
-  }
-
   // ---- Shadow DOM 样式（无 AI 味，干净克制、原生顺滑） ----
   var FONT = "-apple-system,'PingFang SC','HarmonyOS Sans SC','MiSans','Noto Sans CJK SC','Microsoft YaHei',sans-serif";
 
@@ -1531,7 +1508,7 @@
       ".ykb-axis { display:flex; flex-direction:column; align-items:center; justify-content:center; border-bottom:1px solid #F3F3F6; }",
       ".ykb-axis .pn { font-size:12.5px; font-weight:600; line-height:1.22; color:#2C2C2E; }",
       ".ykb-axis .pt { font-size:8.5px; color:#A1A1A6; line-height:1.18; }",
-      ".ykb-axis-gap { background:#FAFAFC; border-bottom:1px solid #EFEFF4; }",
+      ".ykb-axis.sec { border-bottom:2px solid #E6E6EC; }",
       /* 右侧 7 列三栏滑轨 */
       ".ykb-panes-vp { flex:1; min-width:0; overflow:hidden; position:relative; }",
       ".ykb-panes-track { width:300%; display:flex; transform:translate3d(-33.333333%,0,0); will-change:transform; }",
@@ -1540,21 +1517,19 @@
       ".ykb-slot { border-bottom:1px solid #F3F3F6; border-left:1px solid #F7F7F9; }",
       ".ykb-slot.col1 { border-left:none; }",
       ".ykb-slot.today { background:rgba(45,106,227,0.045); }",
-      /* 午间 / 下午 / 晚间 分隔带（伪元素写标签，不污染 innerText） */
-      ".ykb-sec-band { display:flex; align-items:center; gap:7px; padding:0 8px; background:#FAFAFC; border-bottom:1px solid #EFEFF4; pointer-events:none; }",
-      ".ykb-sec-band:before, .ykb-sec-band:after { content:''; flex:1; height:1px; background:#EAEAEF; }",
-      ".ykb-sec-band i { font-style:normal; display:inline-flex; align-items:center; }",
-      ".ykb-sec-band i:after { content:attr(data-label); font-size:9px; font-weight:500; color:#A6A6AE; letter-spacing:0.8px; line-height:1; }",
-      /* 课程卡片：精准适配 357px 窄屏 + 叠课露彩边 + 正在上课高亮 + 已下课降调 */
+      ".ykb-slot.sec { border-bottom:2px solid #E6E6EC; }",
+      /* 课程卡片：精准适配 357px 窄屏 + 课名/教室/老师三层信息 + 叠课露彩边 + 正在上课高亮 + 已下课降调 */
       ".ykb-card { margin:1px 1px; padding:3.5px 3.5px; border-radius:6px; color:#FFFFFF; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; min-width:0; min-height:0; position:relative; z-index:2; cursor:pointer; }",
       ".ykb-card.stacked { margin-right:3px; margin-bottom:3px; }",
       ".ykb-card.done-today { opacity:0.56; filter:saturate(0.8); }",
       ".ykb-card.done-today.pressed { opacity:0.72; }",
       ".ykb-card.now-on { z-index:3; box-shadow:0 2px 8px rgba(0,0,0,0.16), inset 0 0 0 1.5px rgba(255,255,255,0.88); }",
       ".ykb-card .prog { position:absolute; left:0; right:0; top:0; background:rgba(255,255,255,0.18); pointer-events:none; }",
-      ".ykb-card .nm { position:relative; z-index:1; font-size:11px; font-weight:600; line-height:13.8px; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
-      ".ykb-card .rm { position:relative; z-index:1; font-size:10px; line-height:12.5px; font-weight:500; opacity:0.94; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; margin-top:2px; }",
-      ".ykb-card.multi .rm { padding-right:13px; }",
+      ".ykb-card .nm { position:relative; z-index:1; font-size:11px; font-weight:600; line-height:13.5px; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
+      ".ykb-card .ft { position:relative; z-index:1; display:flex; flex-direction:column; gap:1px; margin-top:2px; min-width:0; }",
+      ".ykb-card .rm { font-size:10px; line-height:12px; font-weight:500; opacity:0.95; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
+      ".ykb-card .tc { font-size:9.5px; line-height:12px; font-weight:400; opacity:0.86; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".ykb-card.multi .ft > :last-child { padding-right:13px; }",
       ".ykb-card .more { position:absolute; z-index:2; right:2px; bottom:2px; font-size:9px; font-weight:600; line-height:12.5px; padding:0 3px; border-radius:3.5px; background:rgba(0,0,0,0.24); }",
       ".ykb-card .more.clash { background:rgba(255,255,255,0.94); color:#1C1C1E; }",
       ".ykb-card.off { background:#F1F1F4 !important; color:#9E9EA6; }",
@@ -2433,22 +2408,12 @@
 
   function nowOffset() {
     var maxP = Math.min(PERIOD_COUNT, state.maxPeriod);
-    var info = gridRowsInfo(state.maxPeriod);
     var m = nowMinutes();
     for (var p = 1; p <= maxP; p++) {
       var st = toMin(PERIOD_TIMES[p][0]);
       var en = toMin(PERIOD_TIMES[p][1]);
-      if (m < st) {
-        if (p === 1) return null;
-        var prevEn = toMin(PERIOD_TIMES[p - 1][1]);
-        var prevBot = info.pTop[p - 1] + ROW_PX;
-        var curTop = info.pTop[p];
-        if (curTop > prevBot && st > prevEn) {
-          return Math.round(prevBot + ((m - prevEn) / (st - prevEn)) * (curTop - prevBot));
-        }
-        return curTop;
-      }
-      if (m <= en) return Math.round(info.pTop[p] + ((m - st) / (en - st)) * ROW_PX);
+      if (m < st) return p === 1 ? null : (p - 1) * ROW_PX;
+      if (m <= en) return Math.round((p - 1) * ROW_PX + ((m - st) / (en - st)) * ROW_PX);
     }
     return null;
   }
@@ -2472,7 +2437,7 @@
     var target = 0;
     if (mins >= 13 * 60 + 30 && mins <= 21 * 60) {
       var y = nowOffset();
-      var anchorY = y !== null ? y : gridRowsInfo(state.maxPeriod).pTop[7] || 6 * ROW_PX;
+      var anchorY = y !== null ? y : 6 * ROW_PX;
       var maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
       target = Math.max(0, Math.min(maxScroll, Math.round(anchorY - sc.clientHeight * 0.34)));
     }
@@ -2698,16 +2663,13 @@
     var maxP = state.maxPeriod;
     if (ui.axisPeriods === maxP) return;
     ui.axisPeriods = maxP;
-    var info = gridRowsInfo(maxP);
-    ui.axisCol.style.gridTemplateRows = info.template;
+    ui.axisCol.style.gridTemplateRows = "repeat(" + maxP + ", " + ROW_PX + "px)";
     var html = "";
     for (var p = 1; p <= maxP; p++) {
+      var sec = SECTION_ENDS[p] && p < maxP;
       var t = PERIOD_TIMES[p];
-      html += '<div class="ykb-axis" style="grid-row:' + info.pRow[p] + '"><span class="pn">' + p + "</span>" +
+      html += '<div class="ykb-axis' + (sec ? " sec" : "") + '"><span class="pn">' + p + "</span>" +
         (t ? '<span class="pt">' + t[0] + '</span><span class="pt">' + t[1] + "</span>" : "") + "</div>";
-    }
-    for (var b = 0; b < info.breaks.length; b++) {
-      html += '<div class="ykb-axis-gap" style="grid-row:' + info.breaks[b].row + '"></div>';
     }
     ui.axisCol.innerHTML = html;
   }
@@ -2788,9 +2750,9 @@
 
   function renderGridPane(paneEl, weekNum, cols, todayCol, slotPrefix, isMain) {
     var maxP = state.maxPeriod;
-    var info = gridRowsInfo(maxP);
+    var rowsTpl = "repeat(" + maxP + ", " + ROW_PX + "px)";
     if (weekNum < 1 || weekNum > state.maxWeek) {
-      paneEl.innerHTML = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:" + info.template + '"></div>';
+      paneEl.innerHTML = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:" + rowsTpl + '"></div>';
       return;
     }
     var cw = currentWeek();
@@ -2812,20 +2774,17 @@
     }
     if (isMain) state.lastDisplayCount = activeCountTotal;
 
-    var html = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:" + info.template + '">';
+    var html = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:" + rowsTpl + '">';
     for (var p = 1; p <= maxP; p++) {
+      var sec = SECTION_ENDS[p] && p < maxP;
       for (var colD = 1; colD <= 7; colD++) {
-        html += '<div class="ykb-slot' + (colD === 1 ? " col1" : "") + (colD === todayCol ? " today" : "") +
-          '" style="grid-column:' + colD + ";grid-row:" + info.pRow[p] + '"></div>';
+        html += '<div class="ykb-slot' + (colD === 1 ? " col1" : "") + (sec ? " sec" : "") + (colD === todayCol ? " today" : "") +
+          '" style="grid-column:' + colD + ";grid-row:" + p + '"></div>';
       }
-    }
-    for (var bi = 0; bi < info.breaks.length; bi++) {
-      var brk = info.breaks[bi];
-      html += '<div class="ykb-sec-band" style="grid-column:1/8;grid-row:' + brk.row + '"><i data-label="' + brk.label + '"></i></div>';
     }
 
     if (todayCol) {
-      html += '<div class="ykb-now" style="grid-column:' + todayCol + ";grid-row:1/" + (info.totalRows + 1) + '"><i class="ykb-now-line"' +
+      html += '<div class="ykb-now" style="grid-column:' + todayCol + ";grid-row:1/" + (maxP + 1) + '"><i class="ykb-now-line"' +
         (isMain ? ' id="ykb-now-line"' : "") + ' style="display:none"></i></div>';
     }
 
@@ -2839,18 +2798,17 @@
         var grpObj = groups[g];
         var grp = grpObj.items;
         var primary = grp[0];
-        var pStart = Math.max(1, Math.min(maxP, grpObj.start));
-        var pEnd = Math.max(pStart, Math.min(maxP, grpObj.end));
-        var rStart = info.pRow[pStart];
-        var rEnd = info.pRow[pEnd] + 1;
+        var rStart = Math.max(1, Math.min(maxP, grpObj.start));
+        var rEnd = Math.max(rStart, Math.min(maxP, grpObj.end)) + 1;
         var slotKey = slotPrefix + "_" + dayIdx + "_" + g;
         state.slotMap[slotKey] = grp;
 
-        var cardPx = (info.pTop[pEnd] + ROW_PX) - info.pTop[pStart];
-        var span = pEnd - pStart + 1;
-        var inner = cardPx - 2 - 7 - (grp.length > 1 ? 2 : 0);
-        var roomLines = primary.room ? (span <= 1 ? 1 : 3) : 0;
-        var nameLines = Math.max(1, Math.floor((inner - (roomLines ? Math.min(roomLines, 2) * 12.5 + 2 : 0)) / 13.8));
+        var span = rEnd - rStart;
+        var inner = span * ROW_PX - 2 - 7 - (grp.length > 1 ? 2 : 0);
+        var roomLines = primary.room ? (span <= 1 ? 1 : 2) : 0;
+        var hasTc = !!primary.teacher;
+        var footH = (roomLines ? roomLines * 12 : 0) + (hasTc ? 12 : 0) + (roomLines && hasTc ? 1 : 0) + ((roomLines || hasTc) ? 2 : 0);
+        var nameLines = Math.max(1, Math.floor((inner - footH) / 13.5));
 
         // 今日实时状态：正在上课高亮 + 进度蒙层；今天已下课柔和弱化
         var isTodayActive = isCur && dayIdx === todayCol && grpObj.activeCount > 0;
@@ -2877,7 +2835,12 @@
         html += '<div class="' + cls + '" data-slot="' + slotKey + '" style="grid-column:' + dayIdx + ";grid-row:" + rStart + "/" + rEnd + extraStyle + '">';
         if (nowOn && progPct > 0) html += '<i class="prog" style="height:' + progPct + '%"></i>';
         html += '<div class="nm" style="-webkit-line-clamp:' + nameLines + '">' + escapeHtml(primary.name) + "</div>";
-        if (roomLines) html += '<div class="rm" style="-webkit-line-clamp:' + roomLines + '">' + escapeHtml(primary.room) + "</div>";
+        if (roomLines || hasTc) {
+          html += '<div class="ft">';
+          if (roomLines) html += '<div class="rm" style="-webkit-line-clamp:' + roomLines + '">' + escapeHtml(primary.room) + "</div>";
+          if (hasTc) html += '<div class="tc">' + escapeHtml(primary.teacher) + "</div>";
+          html += "</div>";
+        }
         if (grp.length > 1) {
           html += '<span class="more' + (grpObj.activeCount > 1 ? " clash" : "") + '">+' + (grp.length - 1) + "</span>";
         }
