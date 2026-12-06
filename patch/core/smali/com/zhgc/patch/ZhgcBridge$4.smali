@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/patch/ZhgcBridge;->startIme()V
+    value = Lcom/zhgc/patch/ZhgcBridge;->lockScroll(Z)V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -20,11 +20,11 @@
 # instance fields
 .field final synthetic this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-.field final synthetic val$w:Landroid/view/Window;
+.field final synthetic val$on:Z
 
 
 # direct methods
-.method constructor <init>(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
+.method constructor <init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
     .locals 0
     .annotation system Ldalvik/annotation/MethodParameters;
         accessFlags = {
@@ -43,8 +43,8 @@
         }
     .end annotation
 
-    .line 123
-    iput-object p2, p0, Lcom/zhgc/patch/ZhgcBridge$4;->val$w:Landroid/view/Window;
+    .line 113
+    iput-boolean p2, p0, Lcom/zhgc/patch/ZhgcBridge$4;->val$on:Z
 
     iput-object p1, p0, Lcom/zhgc/patch/ZhgcBridge$4;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
@@ -56,47 +56,24 @@
 
 # virtual methods
 .method public run()V
-    .locals 3
+    .locals 2
 
-    .line 126
-    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$4;->this$0:Lcom/zhgc/patch/ZhgcBridge;
+    .line 116
+    iget-boolean v0, p0, Lcom/zhgc/patch/ZhgcBridge$4;->val$on:Z
 
-    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$000(Lcom/zhgc/patch/ZhgcBridge;)Z
+    .line 119
+    iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge$4;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-    move-result v0
+    if-eqz v0, :cond_0
 
-    if-eqz v0, :cond_1
+    .line 117
+    invoke-static {v1}, Lcom/zhgc/patch/ZhgcBridge;->access$200(Lcom/zhgc/patch/ZhgcBridge;)V
 
-    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$4;->this$0:Lcom/zhgc/patch/ZhgcBridge;
+    return-void
 
-    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$200(Lcom/zhgc/patch/ZhgcBridge;)Ljava/lang/Runnable;
-
-    move-result-object v0
-
-    if-eq v0, p0, :cond_0
-
-    goto :goto_0
-
-    .line 129
+    .line 119
     :cond_0
-    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$4;->this$0:Lcom/zhgc/patch/ZhgcBridge;
+    invoke-virtual {v1}, Lcom/zhgc/patch/ZhgcBridge;->stopIme()V
 
-    iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge$4;->val$w:Landroid/view/Window;
-
-    invoke-static {v0, v1}, Lcom/zhgc/patch/ZhgcBridge;->access$300(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
-
-    .line 130
-    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$4;->this$0:Lcom/zhgc/patch/ZhgcBridge;
-
-    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
-
-    move-result-object v0
-
-    const-wide/16 v1, 0x12c
-
-    invoke-virtual {v0, p0, v1, v2}, Landroid/webkit/WebView;->postDelayed(Ljava/lang/Runnable;J)Z
-
-    :cond_1
-    :goto_0
     return-void
 .end method

@@ -80,7 +80,33 @@ public final class ZhgcBridge {
         }
     }
 
-    /** 锁住 / 解开外层容器的滚动（交作业页打开时锁）。 */
+    /** 系统触感反馈（tick 最轻、tap 轻点、medium 中等、long 长按），跟着系统触感开关走。 */
+    @JavascriptInterface
+    public void haptic(final String kind) {
+        view.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String k = kind == null ? "" : kind;
+                    int code;
+                    if ("tick".equals(k)) {
+                        code = HapticFeedbackConstants.CLOCK_TICK;
+                    } else if ("long".equals(k)) {
+                        code = HapticFeedbackConstants.LONG_PRESS;
+                    } else if ("medium".equals(k) || "heavy".equals(k)) {
+                        code = HapticFeedbackConstants.VIRTUAL_KEY;
+                    } else {
+                        code = HapticFeedbackConstants.KEYBOARD_TAP;
+                    }
+                    view.performHapticFeedback(code, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                } catch (Throwable e) {
+                    // 不影响 App
+                }
+            }
+        });
+    }
+
+    /** 锁住 / 解开外层容器的滚动（交作业页、课表页打开时锁）。 */
     @JavascriptInterface
     public void lockScroll(final boolean on) {
         lock = on;

@@ -53,34 +53,7 @@
     return p1
 .end method
 
-.method static synthetic access$100(Lcom/zhgc/patch/ZhgcBridge;)V
-    .locals 0
-
-    .line 34
-    invoke-direct {p0}, Lcom/zhgc/patch/ZhgcBridge;->startIme()V
-
-    return-void
-.end method
-
-.method static synthetic access$200(Lcom/zhgc/patch/ZhgcBridge;)Ljava/lang/Runnable;
-    .locals 0
-
-    .line 34
-    iget-object p0, p0, Lcom/zhgc/patch/ZhgcBridge;->imePoll:Ljava/lang/Runnable;
-
-    return-object p0
-.end method
-
-.method static synthetic access$300(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
-    .locals 0
-
-    .line 34
-    invoke-direct {p0, p1}, Lcom/zhgc/patch/ZhgcBridge;->applyNothing(Landroid/view/Window;)V
-
-    return-void
-.end method
-
-.method static synthetic access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
+.method static synthetic access$100(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
     .locals 0
 
     .line 34
@@ -89,10 +62,37 @@
     return-object p0
 .end method
 
+.method static synthetic access$200(Lcom/zhgc/patch/ZhgcBridge;)V
+    .locals 0
+
+    .line 34
+    invoke-direct {p0}, Lcom/zhgc/patch/ZhgcBridge;->startIme()V
+
+    return-void
+.end method
+
+.method static synthetic access$300(Lcom/zhgc/patch/ZhgcBridge;)Ljava/lang/Runnable;
+    .locals 0
+
+    .line 34
+    iget-object p0, p0, Lcom/zhgc/patch/ZhgcBridge;->imePoll:Ljava/lang/Runnable;
+
+    return-object p0
+.end method
+
+.method static synthetic access$400(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
+    .locals 0
+
+    .line 34
+    invoke-direct {p0, p1}, Lcom/zhgc/patch/ZhgcBridge;->applyNothing(Landroid/view/Window;)V
+
+    return-void
+.end method
+
 .method private activity()Landroid/app/Activity;
     .locals 4
 
-    .line 100
+    .line 126
     iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge;->view:Landroid/webkit/WebView;
 
     invoke-virtual {v0}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
@@ -110,17 +110,17 @@
 
     if-eqz v0, :cond_2
 
-    .line 102
+    .line 128
     instance-of v2, v0, Landroid/app/Activity;
 
     if-eqz v2, :cond_0
 
-    .line 103
+    .line 129
     check-cast v0, Landroid/app/Activity;
 
     return-object v0
 
-    .line 105
+    .line 131
     :cond_0
     instance-of v2, v0, Landroid/content/ContextWrapper;
 
@@ -149,7 +149,7 @@
 .method private applyNothing(Landroid/view/Window;)V
     .locals 2
 
-    .line 141
+    .line 167
     invoke-virtual {p1}, Landroid/view/Window;->getAttributes()Landroid/view/WindowManager$LayoutParams;
 
     move-result-object v0
@@ -162,7 +162,7 @@
 
     if-eq v0, v1, :cond_0
 
-    .line 144
+    .line 170
     invoke-virtual {p1, v1}, Landroid/view/Window;->setSoftInputMode(I)V
 
     :cond_0
@@ -209,7 +209,7 @@
 .method private startIme()V
     .locals 2
 
-    .line 113
+    .line 139
     :try_start_0
     invoke-direct {p0}, Lcom/zhgc/patch/ZhgcBridge;->activity()Landroid/app/Activity;
 
@@ -219,18 +219,18 @@
 
     goto :goto_0
 
-    .line 117
+    .line 143
     :cond_0
     invoke-virtual {v0}, Landroid/app/Activity;->getWindow()Landroid/view/Window;
 
     move-result-object v0
 
-    .line 118
+    .line 144
     iget v1, p0, Lcom/zhgc/patch/ZhgcBridge;->savedMode:I
 
     if-gez v1, :cond_1
 
-    .line 119
+    .line 145
     invoke-virtual {v0}, Landroid/view/Window;->getAttributes()Landroid/view/WindowManager$LayoutParams;
 
     move-result-object v1
@@ -239,23 +239,23 @@
 
     iput v1, p0, Lcom/zhgc/patch/ZhgcBridge;->savedMode:I
 
-    .line 121
+    .line 147
     :cond_1
     invoke-direct {p0, v0}, Lcom/zhgc/patch/ZhgcBridge;->applyNothing(Landroid/view/Window;)V
 
-    .line 122
+    .line 148
     iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge;->imePoll:Ljava/lang/Runnable;
 
     if-nez v1, :cond_2
 
-    .line 123
-    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$4;
+    .line 149
+    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$5;
 
-    invoke-direct {v1, p0, v0}, Lcom/zhgc/patch/ZhgcBridge$4;-><init>(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
+    invoke-direct {v1, p0, v0}, Lcom/zhgc/patch/ZhgcBridge$5;-><init>(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
 
     iput-object v1, p0, Lcom/zhgc/patch/ZhgcBridge;->imePoll:Ljava/lang/Runnable;
 
-    .line 133
+    .line 159
     iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge;->view:Landroid/webkit/WebView;
 
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
@@ -270,17 +270,34 @@
 
 
 # virtual methods
+.method public haptic(Ljava/lang/String;)V
+    .locals 2
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    .line 86
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge;->view:Landroid/webkit/WebView;
+
+    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$3;
+
+    invoke-direct {v1, p0, p1}, Lcom/zhgc/patch/ZhgcBridge$3;-><init>(Lcom/zhgc/patch/ZhgcBridge;Ljava/lang/String;)V
+
+    invoke-virtual {v0, v1}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
+
+    return-void
+.end method
+
 .method public keyboard(Z)V
     .locals 2
     .annotation runtime Landroid/webkit/JavascriptInterface;
     .end annotation
 
-    .line 164
+    .line 190
     iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge;->view:Landroid/webkit/WebView;
 
-    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$5;
+    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$6;
 
-    invoke-direct {v1, p0, p1}, Lcom/zhgc/patch/ZhgcBridge$5;-><init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
+    invoke-direct {v1, p0, p1}, Lcom/zhgc/patch/ZhgcBridge$6;-><init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
 
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
 
@@ -292,15 +309,15 @@
     .annotation runtime Landroid/webkit/JavascriptInterface;
     .end annotation
 
-    .line 86
+    .line 112
     iput-boolean p1, p0, Lcom/zhgc/patch/ZhgcBridge;->lock:Z
 
-    .line 87
+    .line 113
     iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge;->view:Landroid/webkit/WebView;
 
-    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$3;
+    new-instance v1, Lcom/zhgc/patch/ZhgcBridge$4;
 
-    invoke-direct {v1, p0, p1}, Lcom/zhgc/patch/ZhgcBridge$3;-><init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
+    invoke-direct {v1, p0, p1}, Lcom/zhgc/patch/ZhgcBridge$4;-><init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
 
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->post(Ljava/lang/Runnable;)Z
 
@@ -312,23 +329,23 @@
 
     const/4 v0, 0x0
 
-    .line 150
+    .line 176
     :try_start_0
     iput-object v0, p0, Lcom/zhgc/patch/ZhgcBridge;->imePoll:Ljava/lang/Runnable;
 
-    .line 151
+    .line 177
     invoke-direct {p0}, Lcom/zhgc/patch/ZhgcBridge;->activity()Landroid/app/Activity;
 
     move-result-object v0
 
     if-eqz v0, :cond_0
 
-    .line 152
+    .line 178
     iget v1, p0, Lcom/zhgc/patch/ZhgcBridge;->savedMode:I
 
     if-ltz v1, :cond_0
 
-    .line 153
+    .line 179
     invoke-virtual {v0}, Landroid/app/Activity;->getWindow()Landroid/view/Window;
 
     move-result-object v0
@@ -340,7 +357,7 @@
     :cond_0
     const/4 v0, -0x1
 
-    .line 155
+    .line 181
     iput v0, p0, Lcom/zhgc/patch/ZhgcBridge;->savedMode:I
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0

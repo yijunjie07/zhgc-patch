@@ -15,6 +15,7 @@ dev/
     preview.html     手机大小的预览 + 场景按钮
     shot.mjs         无头 Chrome 模拟手机：截图、自动操作
     test-app-week.mjs  课表的 app_week.js：向校历要本周
+    test-schedule.mjs  课表的 page.js：跟手换周、下拉刷新、详情周次跳周、多级面板、一键切学期、自动找学期
   homework/          交作业
     mock.html        假的智慧学习「提交作业结果」页（只模拟 page.js 用到的组件和登录凭证）
     test-homework.mjs  无头 Chrome + 假的上传接口：编辑（格式、链接、光标、撤销）、工具面板和自定义、选图和上传进度、失败重试、提交、草稿、读回以前的内容

@@ -8,7 +8,7 @@
 
 # annotations
 .annotation system Ldalvik/annotation/EnclosingMethod;
-    value = Lcom/zhgc/patch/ZhgcBridge;->keyboard(Z)V
+    value = Lcom/zhgc/patch/ZhgcBridge;->startIme()V
 .end annotation
 
 .annotation system Ldalvik/annotation/InnerClass;
@@ -20,11 +20,11 @@
 # instance fields
 .field final synthetic this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-.field final synthetic val$show:Z
+.field final synthetic val$w:Landroid/view/Window;
 
 
 # direct methods
-.method constructor <init>(Lcom/zhgc/patch/ZhgcBridge;Z)V
+.method constructor <init>(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
     .locals 0
     .annotation system Ldalvik/annotation/MethodParameters;
         accessFlags = {
@@ -43,8 +43,8 @@
         }
     .end annotation
 
-    .line 164
-    iput-boolean p2, p0, Lcom/zhgc/patch/ZhgcBridge$5;->val$show:Z
+    .line 149
+    iput-object p2, p0, Lcom/zhgc/patch/ZhgcBridge$5;->val$w:Landroid/view/Window;
 
     iput-object p1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
@@ -56,79 +56,47 @@
 
 # virtual methods
 .method public run()V
-    .locals 4
+    .locals 3
 
-    .line 168
-    :try_start_0
+    .line 152
     iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$000(Lcom/zhgc/patch/ZhgcBridge;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_1
+
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
+
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$300(Lcom/zhgc/patch/ZhgcBridge;)Ljava/lang/Runnable;
 
     move-result-object v0
 
-    invoke-virtual {v0}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
-
-    move-result-object v0
-
-    const-string v1, "input_method"
-
-    invoke-virtual {v0, v1}, Landroid/content/Context;->getSystemService(Ljava/lang/String;)Ljava/lang/Object;
-
-    move-result-object v0
-
-    check-cast v0, Landroid/view/inputmethod/InputMethodManager;
-
-    if-nez v0, :cond_0
+    if-eq v0, p0, :cond_0
 
     goto :goto_0
 
-    .line 172
+    .line 155
     :cond_0
-    iget-boolean v1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->val$show:Z
-    :try_end_0
-    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-    .line 176
-    iget-object v2, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
+    iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->val$w:Landroid/view/Window;
 
-    const/4 v3, 0x0
+    invoke-static {v0, v1}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;Landroid/view/Window;)V
 
-    if-eqz v1, :cond_1
+    .line 156
+    iget-object v0, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
 
-    .line 173
-    :try_start_1
-    invoke-static {v2}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
+    invoke-static {v0}, Lcom/zhgc/patch/ZhgcBridge;->access$100(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
 
-    move-result-object v1
+    move-result-object v0
 
-    invoke-virtual {v1}, Landroid/webkit/WebView;->requestFocus()Z
+    const-wide/16 v1, 0x12c
 
-    .line 174
-    iget-object v1, p0, Lcom/zhgc/patch/ZhgcBridge$5;->this$0:Lcom/zhgc/patch/ZhgcBridge;
+    invoke-virtual {v0, p0, v1, v2}, Landroid/webkit/WebView;->postDelayed(Ljava/lang/Runnable;J)Z
 
-    invoke-static {v1}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
-
-    move-result-object v1
-
-    invoke-virtual {v0, v1, v3}, Landroid/view/inputmethod/InputMethodManager;->showSoftInput(Landroid/view/View;I)Z
-
-    return-void
-
-    .line 176
     :cond_1
-    invoke-static {v2}, Lcom/zhgc/patch/ZhgcBridge;->access$400(Lcom/zhgc/patch/ZhgcBridge;)Landroid/webkit/WebView;
-
-    move-result-object v1
-
-    invoke-virtual {v1}, Landroid/webkit/WebView;->getWindowToken()Landroid/os/IBinder;
-
-    move-result-object v1
-
-    invoke-virtual {v0, v1, v3}, Landroid/view/inputmethod/InputMethodManager;->hideSoftInputFromWindow(Landroid/os/IBinder;I)Z
-    :try_end_1
-    .catchall {:try_start_1 .. :try_end_1} :catchall_0
-
-    :catchall_0
     :goto_0
     return-void
 .end method

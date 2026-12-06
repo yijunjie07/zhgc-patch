@@ -1,0 +1,234 @@
+// 测课表的 patch/features/schedule/page.js：无头 Chrome 打开模拟页 dev/schedule/mock.html，
+// 验证首屏智能滚动、1:1 跟手滑轨换周、边缘阻尼、轻拂切周、非线性下拉刷新、
+// 课程详情微型周次跳转、底部面板多级返回与下滑关闭、一键切换学期、自动找学期及原生触感调用。
+// 用法：node dev/schedule/test-schedule.mjs
+import { spawn } from "node:child_process";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (!fs.existsSync(CHROME)) {
+  console.log("- 没有 Google Chrome，跳过");
+  process.exit(0);
+}
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".json": "application/json; charset=utf-8" };
+const server = http.createServer((req, res) => {
+  const f = path.join(ROOT, decodeURIComponent(new URL(req.url, "http://x").pathname));
+  if (!f.startsWith(ROOT + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  const sleepMs = Math.min(Number(new URL(req.url, "http://x").searchParams.get("sleep") || 0), 30000);
+  setTimeout(() => {
+    res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-store" });
+    fs.createReadStream(f).pipe(res);
+  }, sleepMs);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const PORT = server.address().port;
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "zhgc-kb-test-"));
+const chrome = spawn(CHROME, [
+  "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+  "--no-default-browser-check", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-proxy-server", "about:blank"
+], { stdio: "ignore" });
+const chromeExited = new Promise((r) => chrome.once("exit", r));
+
+let bad = 0;
+function check(name, ok, detail = "") {
+  if (!ok) bad++;
+  console.log(`${ok ? "✓" : "✗"} ${name}${ok || !detail ? "" : "\n    " + detail}`);
+}
+
+try {
+  let devPort;
+  for (let i = 0; i < 100 && !devPort; i++) {
+    try { devPort = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { await sleep(100); }
+  }
+  const targets = await (await fetch(`http://127.0.0.1:${devPort}/json/list`)).json();
+  const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+
+  let seq = 0;
+  const pending = new Map();
+  const pageErrors = [];
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.id && pending.has(m.id)) {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      m.error ? p.j(new Error(JSON.stringify(m.error))) : p.r(m.result);
+    } else if (m.method === "Runtime.exceptionThrown") {
+      const d = m.params.exceptionDetails;
+      pageErrors.push((d.exception && d.exception.description) || d.text);
+    }
+  };
+  const send = (method, params = {}) => new Promise((r, j) => {
+    const id = ++seq;
+    pending.set(id, { r, j });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const js = async (expr) => (await send("Runtime.evaluate", { expression: expr, returnByValue: true })).result.value;
+  const SR = 'document.getElementById("yhkj-kb-host").shadowRoot';
+
+  await send("Emulation.setDeviceMetricsOverride", { width: 357, height: 700, deviceScaleFactor: 2, mobile: true });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "window.__haptics = []; window.__locks = []; window.zhgcNative = { haptic(k){ window.__haptics.push(k); }, lockScroll(v){ window.__locks.push(v); }, keyboard(){}, version(){ return 3; } };"
+  });
+
+  // ---- 场景 1：下午打开智能定位、跟手换周、下拉刷新、详情与多级面板 ----
+  await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/dev/schedule/mock.html?now=2026-12-03T14:20&app=14` });
+  await sleep(1300);
+
+  const initInfo = await js(`(() => {
+    const sr = ${SR};
+    const sc = sr.querySelector("#ykb-grid-scroll");
+    const wk = sr.querySelector("#ykb-wk-txt").textContent;
+    const sub = sr.querySelector("#ykb-sub-txt").textContent;
+    const nowDisplay = sr.querySelector("#ykb-now-line") && sr.querySelector("#ykb-now-line").style.display;
+    return { wk, sub, scrollTop: sc.scrollTop, locks: window.__locks, nowDisplay };
+  })()`);
+  check("打开第14周并锁住外层滚动", initInfo.wk === "第14周" && initInfo.locks.includes(true), JSON.stringify(initInfo));
+  check("下午 14:20 打开自动滚到下午/晚课视野且显示当前时间红线", initInfo.scrollTop > 100 && initInfo.nowDisplay === "block", JSON.stringify(initInfo));
+
+  // 测试手指拖动中途 1:1 跟手位移（未松手时轨道已移动、侧边栏可见）
+  const scrollElRef = await js(`(() => { window.__rootRef = ${SR}.querySelector("#ykb-grid-scroll"); return true; })()`);
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 300, y: 420 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 240, y: 420 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 420 }] });
+  const midDrag = await js(`(() => {
+    const sr = ${SR};
+    const tr = sr.querySelector("#ykb-panes-track").style.transform;
+    const dtr = sr.querySelector("#ykb-days-track").style.transform;
+    const sideVis = sr.querySelector('.ykb-pane[data-pane="1"]').style.visibility;
+    return { tr, dtr, sideVis };
+  })()`);
+  check("左右滑动中途：日期栏与课程网格 1:1 实时跟手移动", /120px/.test(midDrag.tr) && midDrag.tr === midDrag.dtr && midDrag.sideVis === "visible", JSON.stringify(midDrag));
+
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(320);
+  const afterSwipe = await js(`(() => {
+    const sr = ${SR};
+    return {
+      wk: sr.querySelector("#ykb-wk-txt").textContent,
+      sub: sr.querySelector("#ykb-sub-txt").textContent,
+      backShown: sr.querySelector("#ykb-back-cur").style.display !== "none",
+      sideHidden: sr.querySelector('.ykb-pane[data-pane="1"]').style.visibility === "hidden",
+      sameScrollElem: window.__rootRef === sr.querySelector("#ykb-grid-scroll"),
+      scrollTop: sr.querySelector("#ykb-grid-scroll").scrollTop,
+      haptics: window.__haptics.length
+    };
+  })()`);
+  check("松手丝滑切到第15周，DOM 持久不重建且保留纵向滚动位置", afterSwipe.wk === "第15周" && afterSwipe.sameScrollElem && afterSwipe.scrollTop === initInfo.scrollTop && afterSwipe.sideHidden, JSON.stringify(afterSwipe));
+  check("非本周时副标题显示该周真实起止日期与「下周」，不混写今天日期", afterSwipe.sub === "12月7日–12月13日 · 下周" && afterSwipe.backShown && afterSwipe.haptics >= 1, JSON.stringify(afterSwipe));
+
+  // 快速连点两次上一周（15 -> 14 -> 13），验证动画中途连点不丢点击
+  await js(`(() => { const b = ${SR}.querySelector("#ykb-wk-prev"); b.click(); b.click(); })()`);
+  await sleep(320);
+  check("快速连点两次「上一周」不漏点（15 → 13）", await js(`${SR}.querySelector("#ykb-wk-txt").textContent`) === "第13周");
+
+  // 点「回本周」回到第14周，再滚到顶部测下拉刷新
+  await js(`${SR}.querySelector("#ykb-back-cur").click()`);
+  await sleep(300);
+  await js(`${SR}.querySelector("#ykb-grid-scroll").scrollTop = 0`);
+  await sleep(50);
+
+  const qBefore = await js("window.__queryCount");
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 180, y: 260 }] });
+  for (let k = 1; k <= 6; k++) {
+    await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 260 + k * 28 }] });
+  }
+  const midPull = await js(`${SR}.querySelector("#ykb-pull-mover").style.transform`);
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(400);
+  const qAfter = await js("window.__queryCount");
+  check("顶部下拉用 GPU transform 阻尼跟手并在松手后触发刷新", midPull.startsWith("translate3d(0px,") && qAfter > qBefore, `${midPull} | ${qBefore}->${qAfter}`);
+
+  // 课程详情：叠课显示双课 + 微型周次小格点选跳周
+  await js(`${SR}.querySelector('[data-slot="c_1_0"]').click()`);
+  await sleep(100);
+  const clashTxt = await js(`${SR}.querySelector("#yhkj-kb-modal").innerText`);
+  check("叠课详情同时列出两门本周课及具体日期", clashTxt.includes("高等数学A") && clashTxt.includes("形势与政策") && clashTxt.includes("11月30日"), clashTxt);
+  await js(`${SR}.querySelector('#yhkj-kb-modal [data-jump-wk="9"]').click()`);
+  await sleep(320);
+  check("点击详情里的微型周次小格直接跳到对应周（第9周）并收起面板",
+    (await js(`${SR}.querySelector("#ykb-wk-txt").textContent`)) === "第9周" && !(await js(`Boolean(${SR}.querySelector("#yhkj-kb-modal"))`)));
+
+  // 底部面板跟手下滑关闭
+  await js(`${SR}.querySelector("#ykb-wk-pick").click()`);
+  await sleep(280);
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 180, y: 380 }] });
+  for (let k = 1; k <= 5; k++) {
+    await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 380 + k * 26 }] });
+  }
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(260);
+  check("底部面板支持按住向下拖拽关闭", !(await js(`Boolean(${SR}.querySelector("#yhkj-kb-modal"))`)));
+
+  // 更多菜单：原位拨动开关不关面板 + 多级推入「切换学期」与「返回」+ 一键切学期
+  await js(`${SR}.querySelector("#ykb-more").click()`);
+  await sleep(150);
+  await js(`${SR}.querySelector("#ykb-m-noncur").click()`);
+  const toggleRes = await js(`(() => {
+    const sr = ${SR};
+    const modalStillOpen = Boolean(sr.querySelector("#yhkj-kb-modal"));
+    const swOn = sr.querySelector("#ykb-m-noncur .ykb-sw").classList.contains("on");
+    const offCards = sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card.off').length;
+    return { modalStillOpen, swOn, offCards };
+  })()`);
+  check("菜单内拨动「显示非本周的课」实时生效且不强关菜单", toggleRes.modalStillOpen && toggleRes.swOn && toggleRes.offCards > 0, JSON.stringify(toggleRes));
+
+  await js(`${SR}.querySelector("#ykb-m-calib").click()`);
+  await sleep(100);
+  check("从更多进入子面板带「返回」按钮", await js(`Boolean(${SR}.querySelector("#ykb-sh-back"))`));
+  await js(`${SR}.querySelector("#ykb-sh-back").click()`);
+  await sleep(100);
+  check("点「返回」回到上一级更多菜单", await js(`Boolean(${SR}.querySelector("#ykb-m-sem"))`));
+
+  await js(`${SR}.querySelector("#ykb-m-sem").click()`);
+  await sleep(100);
+  await js(`${SR}.querySelector('[data-sem="2025|12"]').click()`);
+  await sleep(500);
+  const semSwitched = await js(`(() => {
+    const sr = ${SR};
+    return { xnm: document.getElementById("xnm").value, xqm: document.getElementById("xqm").value, txt: sr.querySelector("#yhkj-kb-root").innerText };
+  })()`);
+  check("快捷学期列表一键切换到 2025-2026 第2学期", semSwitched.xnm === "2025" && semSwitched.xqm === "12", `${semSwitched.xnm}|${semSwitched.xqm}`);
+
+  // ---- 场景 2：页面默认选了 2029-2030 错误学期且首轮请求在注入前发出，自动找回本学期 ----
+  await send("Page.navigate", {
+    url: `http://127.0.0.1:${PORT}/dev/schedule/mock.html?now=2026-12-03T14:20&app=14&term=2029-3&early=1&busy=1&delay0=600&delay=300&dom=1&domweeks=2-3周`
+  });
+  await sleep(2400);
+  const autoRes = await js(`(() => {
+    const sr = ${SR};
+    return {
+      xnm: document.getElementById("xnm").value,
+      wk: sr.querySelector("#ykb-wk-txt").textContent,
+      cards: sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card:not(.off)').length
+    };
+  })()`);
+  check("默认学期错误时自动切回 2026-2027 第1学期并正确展示第14周课程", autoRes.xnm === "2026" && autoRes.wk === "第14周" && autoRes.cards >= 7, JSON.stringify(autoRes));
+  check("全程无页面 JS 异常", pageErrors.length === 0, pageErrors.join("; "));
+
+  ws.close();
+} finally {
+  try { chrome.kill(); } catch {}
+  await Promise.race([chromeExited, sleep(3000)]);
+  server.close();
+  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+console.log(bad ? `\n${bad} 项失败` : "\n全部通过");
+process.exit(bad ? 1 : 0);
