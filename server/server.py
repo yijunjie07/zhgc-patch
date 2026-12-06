@@ -32,7 +32,6 @@ import subprocess
 import threading
 import time
 import urllib.request
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, urlsplit
 
@@ -965,11 +964,12 @@ class Handler(BaseHTTPRequestHandler):
         acct = load_account()[0]
         if not acct:
             return False
-        try:
-            m = SimpleCookie(self.headers.get("Cookie") or "").get(COOKIE)
-        except CookieError:
-            return False
-        return bool(m) and token_ok(m.value, acct)
+        # 可能带着好几个同名 cookie（比如以前的版本按别的路径存过），有一个对就行
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE and token_ok(value.strip().strip('"'), acct):
+                return True
+        return False
 
     def need_login(self, head=False):
         """没登录：401，告诉页面该显示登录框、设置账号，还是 admin.json 坏了。"""
@@ -977,8 +977,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(401, {"login": True, "setup": not acct and not broken, "broken": broken}, head)
 
     def cookie(self, value, max_age):
-        secure = "; Secure" if PUBLIC_URL.startswith("https://") else ""
-        return f"{COOKIE}={value}; Path={PREFIX}admin/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
+        """登录 cookie。不写 Path：浏览器就按它实际打开的地址存（…/admin），前面换了短链接、反向代理改了路径也能用。
+        Secure 看这次是不是 https 打开的（反向代理给的 X-Forwarded-Proto，或者页面的 Origin），不看 PUBLIC_URL：
+        PUBLIC_URL 写 https、实际用 http 打开的话，带 Secure 的 cookie 会被浏览器扔掉。"""
+        https = (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" \
+            or (self.headers.get("Origin") or "").lower().startswith("https://")
+        return f"{COOKIE}={value}; Max-Age={max_age}; HttpOnly; SameSite=Strict" + ("; Secure" if https else "")
 
     def do_HEAD(self):
         self.do_GET(head=True)
@@ -994,7 +998,7 @@ class Handler(BaseHTTPRequestHandler):
         if rel == "info.json":
             return self.send_json(200, public_view(), head)
         if rel == "admin":
-            return self.send(301, b"", head=head, extra={"Location": PREFIX + "admin/"})
+            return self.send(301, b"", head=head, extra={"Location": "admin/"})  # 相对地址：短链接 / 反向代理改了路径也跳得对
         if rel == "admin/":
             return self.send_page(ADMIN_PAGE, head)  # 没登录时页面自己显示登录框（还没有账号就显示设置账号）
         if rel.startswith("admin/"):

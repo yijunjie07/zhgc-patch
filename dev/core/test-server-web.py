@@ -102,7 +102,7 @@ check("路径不对：404", req("GET", "/other/info.json")[0] == 404 and req("GE
 code, _, _, js = req("GET", "/abc-def/info.json")
 check("还没设置管理员账号：下载页叫先设置", js.get("setup") is True, js)
 code, r, _, _ = req("GET", "/abc-def/admin")
-check("admin 跳到 admin/", code == 301 and r.getheader("Location") == "/abc-def/admin/", (code, r.getheader("Location")))
+check("admin 跳到 admin/（相对地址，短链接也跳得对）", code == 301 and r.getheader("Location") == "admin/", (code, r.getheader("Location")))
 code, _, body, _ = req("GET", "/abc-def/admin/")
 check("admin/ 页面谁都能打开（页面自己显示登录框 / 设置账号）", code == 200 and "管理登录".encode() in body, code)
 code, _, _, js = req("GET", "/abc-def/admin/status.json")
@@ -124,7 +124,8 @@ check("没设置成功：还是没有 admin.json", not os.path.exists(sv.ACCOUNT
 code, r, _, js = req("POST", "/abc-def/admin/setup", {"user": "boss", "password": "correct-horse"})
 sc = r.getheader("Set-Cookie") or ""
 check("设置账号：成功，顺便登录（给 cookie）", code == 200 and js.get("ok") and sc.startswith("zhgc_admin="), (code, js, sc))
-check("cookie：HttpOnly、SameSite=Strict、只在 admin/ 下面", "HttpOnly" in sc and "SameSite=Strict" in sc and "Path=/abc-def/admin/" in sc, sc)
+check("cookie：HttpOnly、SameSite=Strict；不写 Path（浏览器按实际打开的地址存，短链接也能用）；http 打开不带 Secure",
+      "HttpOnly" in sc and "SameSite=Strict" in sc and "Path=" not in sc and "Secure" not in sc, sc)
 raw = open(sv.ACCOUNT_FILE, encoding="utf-8").read()
 check("admin.json：只有自己能读，不存明文密码", oct(os.stat(sv.ACCOUNT_FILE).st_mode & 0o777) == "0o600" and "correct-horse" not in raw and '"hash"' in raw, raw)
 cookie = sc.split(";", 1)[0]
@@ -135,6 +136,24 @@ code, _, _, js = req("POST", "/abc-def/admin/setup", {"user": "evil", "password"
 check("已经有账号：别人不能再设置（409）", code == 409 and json.load(open(sv.ACCOUNT_FILE))["user"] == "boss", (code, js))
 code, _, _, js = req("POST", "/abc-def/admin/setup", {"user": "evil", "password": "evil-pass-123"}, cookie=cookie)
 check("登录了也不能用「设置」改账号", code == 409, code)
+
+# 2b. Secure 看实际怎么打开的；同名 cookie 有好几个
+def login_hdr(headers):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    c.request("POST", "/abc-def/admin/login", json.dumps({"user": "boss", "password": "correct-horse"}),
+              dict({"Content-Type": "application/json"}, **headers))
+    r = c.getresponse()
+    r.read()
+    c.close()
+    return r.getheader("Set-Cookie") or ""
+
+
+check("页面是 https 打开的（Origin）：cookie 带 Secure", "Secure" in login_hdr({"Origin": "https://dl.example.com"}))
+check("反向代理说是 https（X-Forwarded-Proto）：cookie 带 Secure", "Secure" in login_hdr({"X-Forwarded-Proto": "https"}))
+check("页面是 http 打开的：不带 Secure（不然浏览器存不下）", "Secure" not in login_hdr({"Origin": "http://dl.example.com:8090"}))
+good_ck = login_hdr({}).split(";", 1)[0]
+check("带着好几个同名 cookie（旧的、坏的在前面）：有一个对就算登录了",
+      req("GET", "/abc-def/admin/status.json", cookie=f"zhgc_admin=1.bad; {good_ck}; other=x")[0] == 200)
 
 # 3. 登录
 code, _, _, js = req("POST", "/abc-def/admin/login", {"user": "boss", "password": "wrong-pass"})

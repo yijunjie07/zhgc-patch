@@ -405,6 +405,10 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   }
 
   // ---- 登录 ----
+  // 刚登录（或刚设置完账号）：要是管理页还是说没登录，就是浏览器没存下登录状态，明说出来，别一声不响回到登录框
+  var justLoggedIn = location.hash === "#new";
+  if (justLoggedIn && history.replaceState) history.replaceState(null, "", location.pathname + location.search);
+  var COOKIE_LOST = "登录成功了，但浏览器没存下登录状态。看看是不是关了 Cookie、开了无痕模式，或者换个浏览器试试";
   function show(id) {
     ["boot", "login", "panel"].forEach(function (k) { $(k).hidden = k !== id; });
   }
@@ -446,6 +450,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
         return;
       }
       $("pass").value = $("pass2").value = "";
+      justLoggedIn = true;
       load();
     });
   });
@@ -469,11 +474,14 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
         var r = {};
         try { r = JSON.parse(x.responseText); } catch (e) {}
         showLogin(r);
+        if (justLoggedIn && !r.setup && !r.broken) $("loginErr").textContent = COOKIE_LOST;
+        justLoggedIn = false;
         return;
       }
       try {
         if (x.status !== 200) throw new Error(x.status);
         st = JSON.parse(x.responseText);
+        justLoggedIn = false;
         show("panel");
         skew = st.now - Date.now() / 1000;
         failures = 0;

@@ -136,7 +136,7 @@ a{color:var(--blue);text-decoration:none}
     x.onloadend = function () {
       var r = {};
       try { r = JSON.parse(x.responseText); } catch (e2) {}
-      if (r.ok) { location.href = "admin/"; return; }
+      if (r.ok) { location.href = "admin/#new"; return; }  // #new：管理页知道是刚登录的，没存上登录状态会提示
       btn.disabled = false;
       btn.textContent = "保存，进管理页";
       fail(x.status ? (r.error || "没保存上，再试一次") : "连不上服务器");
