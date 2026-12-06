@@ -5,70 +5,721 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>补丁下载</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 5 54 54'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%233b82f6'/%3E%3Cstop offset='1' stop-color='%231a5fd0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M10 25C10 13 13.5 6.5 19.8 10.8L26 15.8c3-.7 9-.7 12 0l6.2-5C50.5 6.5 54 13 54 25l1.8 10.5C56.8 49 47.5 56.5 32 56.5S7.2 49 8.2 35.5Z' fill='url(%23g)'/%3E%3Cpath d='M14.8 21.5c0-5.5 2-8.2 5-6l3.2 2.8c-3 1-5.8 2-8.2 3.2Z' fill='%2393c5fd' opacity='.78'/%3E%3Cpath d='M49.2 21.5c0-5.5-2-8.2-5-6L41 18.3c3 1 5.8 2 8.2 3.2Z' fill='%2393c5fd' opacity='.78'/%3E%3Cellipse cx='32' cy='39.2' rx='19' ry='13.8' fill='%23fff'/%3E%3Cellipse cx='18.2' cy='40.8' rx='3.9' ry='2.4' fill='%23fda4af' opacity='.88'/%3E%3Cellipse cx='45.8' cy='40.8' rx='3.9' ry='2.4' fill='%23fda4af' opacity='.88'/%3E%3Ccircle cx='23.5' cy='36' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='24.7' cy='34.7' r='1.25' fill='%23fff'/%3E%3Ccircle cx='40.5' cy='36' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='41.7' cy='34.7' r='1.25' fill='%23fff'/%3E%3Cpath d='M28 41q2 2.7 4 .2 2 2.5 4-.2' fill='none' stroke='%231e293b' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cg transform='translate(42.2 21.6) rotate(27)'%3E%3Crect x='-10.8' y='-5' width='21.6' height='10' rx='5' fill='%23fed7aa' stroke='%23fff' stroke-width='2'/%3E%3Crect x='-3.8' y='-5' width='7.6' height='10' fill='%23fb923c' opacity='.45'/%3E%3Ccircle cx='-6.3' cy='-1.5' r='.95' fill='%23c2410c' opacity='.6'/%3E%3Ccircle cx='-6.3' cy='1.6' r='.95' fill='%23c2410c' opacity='.6'/%3E%3Ccircle cx='6.3' cy='-1.5' r='.95' fill='%23c2410c' opacity='.6'/%3E%3Ccircle cx='6.3' cy='1.6' r='.95' fill='%23c2410c' opacity='.6'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-:root{--bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--sub:#8a8a8e;--line:#e3e3e8;--blue:#0a64d6;--red:#d70015;--orange:#b25e00}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#98989f;--line:#38383a;--blue:#4c9bff;--red:#ff453a;--orange:#ff9f0a}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
-main{max-width:600px;margin:0 auto;padding:22px 16px 40px}
-h1{font-size:24px;line-height:1.2;font-weight:700;margin:0}
-.sub{color:var(--sub);margin:6px 0 0}
-h2{font-size:13px;font-weight:400;color:var(--sub);margin:26px 14px 7px}
-.group{background:var(--card);border-radius:12px;overflow:hidden;margin:18px 0 0}
-h2+.group{margin-top:0}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 14px;position:relative}
-.row+.row::before,.acts::before,.steps li+li::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
-.k{color:var(--sub);flex:none}
-.v{text-align:right;min-width:0;overflow-wrap:anywhere}
-.acts{position:relative;padding:12px 14px}
-button.btn{border:0;font:inherit;font-size:16px;font-weight:600;cursor:pointer;gap:7px}
-button.btn:disabled{opacity:.6;cursor:default}
-.row input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--text);text-align:right;outline:none;padding:0}
-.setup h2{color:var(--orange)}
-.note{color:var(--sub);font-size:13px;margin:8px 14px 0}
-.note.bad{color:var(--red)}
-[hidden]{display:none!important}
-.btn{display:flex;align-items:center;justify-content:center;width:100%;background:var(--blue);color:#fff;border-radius:10px;padding:11px 16px;font-size:16px;font-weight:600;text-decoration:none;-webkit-tap-highlight-color:transparent}
-.empty{display:flex;align-items:center;gap:8px;padding:13px 14px;color:var(--sub)}
-.empty.bad{color:var(--red)}
-.spin{width:13px;height:13px;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.steps{list-style:none;margin:0;padding:0;counter-reset:step}
-.steps li{position:relative;padding:11px 14px 11px 42px;counter-increment:step}
-.steps li::after{content:counter(step);position:absolute;left:14px;top:13px;width:18px;height:18px;border-radius:50%;background:var(--bg);color:var(--sub);font-size:12px;line-height:18px;text-align:center}
-a{color:var(--blue);text-decoration:none}
-.foot{color:var(--sub);font-size:13px;margin:22px 14px 0}
+:root {
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --subtle: #f7f8fa;
+  --text: #141619;
+  --text2: #4a5058;
+  --sub: #7c838d;
+  --line: rgba(15, 23, 42, 0.08);
+  --line-strong: rgba(15, 23, 42, 0.15);
+  --blue: #1a5fd0;
+  --blue-hover: #1550b5;
+  --blue-soft: rgba(26, 95, 208, 0.08);
+  --green: #18864b;
+  --green-soft: rgba(24, 134, 75, 0.09);
+  --orange: #b85d00;
+  --orange-soft: rgba(184, 93, 0, 0.09);
+  --red: #cc2229;
+  --red-soft: rgba(204, 34, 41, 0.08);
+  --ease: cubic-bezier(.33, 1, .68, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0e11;
+    --card: #16181d;
+    --subtle: #1e2128;
+    --text: #eef0f4;
+    --text2: #b4b9c4;
+    --sub: #7d8492;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --blue: #4c8dff;
+    --blue-hover: #649dff;
+    --blue-soft: rgba(76, 141, 255, 0.14);
+    --green: #34c769;
+    --green-soft: rgba(52, 199, 105, 0.14);
+    --orange: #ff9f2e;
+    --orange-soft: rgba(255, 159, 46, 0.14);
+    --red: #ff5a52;
+    --red-soft: rgba(255, 90, 82, 0.14);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 24px 16px calc(40px + env(safe-area-inset-bottom));
+}
+[hidden] { display: none !important; }
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.card + .card, .sec { margin-top: 18px; }
+.sec-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+  margin: 22px 4px 8px;
+}
+
+/* 微信 / QQ 内置浏览器提示 */
+.ua-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--orange-soft);
+  color: var(--orange);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.ua-banner svg { flex: none; margin-top: 2px; }
+
+/* 首次初始化管理员卡片 */
+.setup-card {
+  margin-bottom: 16px;
+  border-color: rgba(184, 93, 0, 0.25);
+}
+.setup-head {
+  padding: 14px 16px 12px;
+  background: var(--orange-soft);
+  border-bottom: 1px solid var(--line);
+}
+.setup-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--orange);
+}
+.setup-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--text2);
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  min-height: 46px;
+  position: relative;
+}
+.field + .field::before, .form-foot::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  top: 0;
+  border-top: 1px solid var(--line);
+}
+.field-label {
+  flex: none;
+  width: 4.8em;
+  font-size: 14px;
+  color: var(--text2);
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--text);
+  outline: none;
+  padding: 11px 0;
+}
+.field input::placeholder { color: var(--sub); opacity: 0.7; }
+.eye-btn {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  padding: 6px;
+  margin-right: -6px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.eye-btn:hover { color: var(--text); }
+.form-foot {
+  position: relative;
+  padding: 12px 16px;
+}
+.form-err {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 13px;
+}
+
+/* 顶部应用发布卡片 */
+.hero-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 18px 16px;
+}
+.app-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  flex: none;
+  display: block;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+.hero-meta { min-width: 0; flex: 1; }
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+h1 {
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 700;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.hero-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+.gh-link {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text2);
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  transition: color .15s, border-color .15s, background-color .15s, transform .15s var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.gh-link:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+  text-decoration: none;
+}
+.gh-link:active { transform: scale(.94); }
+
+.hero-body {
+  border-top: 1px solid var(--line);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+.stat {
+  padding: 11px 12px;
+  text-align: center;
+  min-width: 0;
+}
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat-k {
+  font-size: 11.5px;
+  color: var(--sub);
+  margin-bottom: 2px;
+}
+.stat-v {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.changelog {
+  margin: 14px 16px 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--subtle);
+}
+.changelog-k {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sub);
+  margin-bottom: 3px;
+}
+.changelog-v {
+  font-size: 13.5px;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.cta-wrap { padding: 14px 16px 15px; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 16px;
+  background: var(--blue);
+  color: #fff;
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 600;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background-color .15s, transform .15s var(--ease), opacity .15s;
+  -webkit-tap-highlight-color: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.btn:hover { background: var(--blue-hover); }
+.btn:active { transform: scale(.985); }
+.btn:disabled { opacity: .6; cursor: default; transform: none; }
+.btn-sub {
+  font-weight: 400;
+  opacity: 0.88;
+  font-size: 14px;
+}
+.cta-note {
+  margin: 9px 2px 0;
+  font-size: 12.5px;
+  color: var(--sub);
+  text-align: center;
+  line-height: 1.45;
+}
+.cta-note.ok { color: var(--green); }
+
+/* 空状态与错误重试 */
+.state-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.state-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.state-box.bad .state-left { color: var(--red); }
+.btn-inline {
+  flex: none;
+  border: 1px solid var(--line-strong);
+  background: var(--subtle);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color .15s, transform .15s var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.btn-inline:active { transform: scale(.96); }
+
+.spin {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin .75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 功能一览 */
+.feat-list { list-style: none; margin: 0; padding: 0; }
+.feat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  position: relative;
+}
+.feat-item + .feat-item::before, .steps li + li::before {
+  content: "";
+  position: absolute;
+  left: 46px;
+  right: 0;
+  top: 0;
+  border-top: 1px solid var(--line);
+}
+.feat-ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--blue);
+}
+.feat-body { min-width: 0; flex: 1; }
+.feat-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+.feat-desc {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+
+/* 安装步骤 */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+}
+.steps li {
+  position: relative;
+  padding: 12px 16px 12px 46px;
+  counter-increment: step;
+  font-size: 13.5px;
+  color: var(--text2);
+  line-height: 1.5;
+}
+.steps li::after {
+  content: counter(step);
+  position: absolute;
+  left: 16px;
+  top: 13px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.steps strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* App 内入口位置示意卡片 */
+.where-tip {
+  padding: 13px 16px 11px;
+  font-size: 13.5px;
+  color: var(--text2);
+  line-height: 1.5;
+  border-bottom: 1px solid var(--line);
+}
+.where-tip strong { color: var(--text); font-weight: 600; }
+.mock-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 12px 10px;
+  background: var(--subtle);
+}
+@media (max-width: 350px) {
+  .mock-grid { grid-template-columns: 1fr; }
+}
+.mock-phone {
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.mock-step {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sub);
+  background: var(--subtle);
+  border-bottom: 1px solid var(--line);
+}
+.mock-screen {
+  padding: 9px 8px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+}
+.mock-ver {
+  text-align: center;
+  font-size: 11px;
+  color: var(--sub);
+  padding: 3px 4px 2px;
+  font-variant-numeric: tabular-nums;
+}
+.mock-ver b {
+  color: var(--blue);
+  font-weight: 600;
+}
+.mock-list {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--card);
+}
+.mock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.mock-row + .mock-row { border-top: 1px solid var(--line); }
+.mock-row.dim { opacity: 0.62; font-size: 12px; }
+.mock-row.hit {
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 600;
+}
+.mock-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--blue);
+  border: 1px solid rgba(26, 95, 208, 0.22);
+  white-space: nowrap;
+}
+.mock-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-top: 1px solid var(--line);
+  padding: 5px 4px;
+  margin: 2px -8px -9px;
+  background: var(--card);
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--sub);
+}
+.mock-tabs .on {
+  color: var(--blue);
+  font-weight: 700;
+}
+.where-legend {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--sub);
+  line-height: 1.55;
+}
+.where-legend div + div { margin-top: 3px; }
+.where-legend b { color: var(--text); font-weight: 600; }
+
+/* 页脚 */
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 22px 4px 0;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.foot a {
+  color: var(--sub);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color .15s;
+}
+.foot a:hover { color: var(--blue); text-decoration: none; }
 </style>
 </head>
 <body>
 <main>
-  <h1>补丁下载</h1>
-  <p class="sub">「智慧重工程」补丁版</p>
-  <form class="setup" id="setup" hidden>
-    <h2>第一次使用：先设置管理员账号</h2>
-    <div class="group">
-      <label class="row"><span class="k">用户名</span><input id="su" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
-      <label class="row"><span class="k">密码</span><input id="sp" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位" required></label>
-      <label class="row"><span class="k">再输一次</span><input id="sp2" type="password" autocomplete="new-password" required></label>
-      <div class="acts"><button class="btn" id="setupBtn" type="submit">保存，进管理页</button></div>
+  <div class="ua-banner" id="uaWarn" hidden>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/></svg>
+    <span>当前在微信 / QQ 内打开，无法直接下载安装包。请点右上角「⋯」选择<strong>在浏览器打开</strong>。</span>
+  </div>
+
+  <form class="card setup-card" id="setup" hidden>
+    <div class="setup-head">
+      <h2>首次使用：先设置管理员账号</h2>
+      <p>用于登录管理页面查看打包状态与测试版，仅首次打开可设置</p>
     </div>
-    <p class="note bad" id="setupErr" hidden></p>
+    <label class="field">
+      <span class="field-label">用户名</span>
+      <input id="su" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="不含空格，最多 32 位" required>
+    </label>
+    <label class="field">
+      <span class="field-label">密码</span>
+      <input id="sp" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位" required>
+      <button class="eye-btn" type="button" data-toggle="sp" aria-label="显示或隐藏密码">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </label>
+    <label class="field">
+      <span class="field-label">确认密码</span>
+      <input id="sp2" type="password" autocomplete="new-password" placeholder="再次输入密码" required>
+    </label>
+    <div class="form-foot">
+      <p class="form-err" id="setupErr" hidden></p>
+      <button class="btn" id="setupBtn" type="submit">保存并进入管理页</button>
+    </div>
   </form>
-  <div class="group" id="app"><div class="empty"><span class="spin"></span>正在加载…</div></div>
-  <h2>怎么装</h2>
-  <ol class="group steps">
-    <li>用手机浏览器打开这个页面，点上面的「下载安装包」。</li>
-    <li>手机上装着学校原版「智慧重工程」的话，要先卸载它：签名不一样，不能直接覆盖。装好以后重新登录。</li>
-    <li>安装时手机提示不能安装未知应用的话，按提示允许浏览器安装。</li>
-    <li>以后在 App 里「我的 → 关于 → 检查更新」就能更新，不用再来这里。</li>
+
+  <section class="card">
+    <div class="hero-top">
+      <img class="app-icon" src="icon.png" width="52" height="52" alt="智慧重工程">
+      <div class="hero-meta">
+        <div class="title-row">
+          <h1>智慧重工程</h1>
+          <span class="tag">补丁版</span>
+        </div>
+        <p class="hero-sub">补丁下载 · 安卓客户端</p>
+      </div>
+      <a class="gh-link" href="https://github.com/yijunjie07/zhgc-patch" target="_blank" rel="noopener" title="GitHub 仓库" aria-label="GitHub 仓库">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+      </a>
+    </div>
+    <div class="hero-body" id="app">
+      <div class="state-box">
+        <span class="state-left"><span class="spin"></span><span>正在获取最新版本…</span></span>
+      </div>
+    </div>
+  </section>
+
+  <h2 class="sec-title">补丁功能</h2>
+  <ul class="card feat-list">
+    <li class="feat-item">
+      <svg class="feat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9 4.5v15M15 9.5v10"/></svg>
+      <div class="feat-body">
+        <div class="feat-name">课表查询</div>
+        <div class="feat-desc">打开即定位本周，显示上下课作息与当前时间线，左右滑动换周、下拉刷新</div>
+      </div>
+    </li>
+    <li class="feat-item">
+      <svg class="feat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15.5l-4.8-4.8-9.2 8.8"/></svg>
+      <div class="feat-body">
+        <div class="feat-name">提交作业</div>
+        <div class="feat-desc">相册一次多选图片，上传前可压缩、裁剪、打码，未提交内容自动保存草稿</div>
+      </div>
+    </li>
+  </ul>
+
+  <h2 class="sec-title">安装说明</h2>
+  <ol class="card steps">
+    <li><strong>先卸载学校原版</strong>：手机上若已安装官方「智慧重工程」，签名不同无法直接覆盖，请先卸载后再安装，装好重新登录。</li>
+    <li><strong>下载并允许安装</strong>：点上方「下载安装包」；系统提示禁止安装未知应用时，按提示允许浏览器安装即可。</li>
+    <li><strong>以后在 App 内更新</strong>：装好后打开右下角「我的 → 关于 APP → 检查更新」即可直接升级，不用再来此页面。</li>
   </ol>
-  <p class="foot"><a href="admin/">管理页面</a></p>
+
+  <h2 class="sec-title">更新与补丁设置在哪？</h2>
+  <section class="card">
+    <div class="where-tip">打开 App 右下角 <strong>我的</strong> → 点 <strong>关于 APP</strong>：</div>
+    <div class="mock-grid" aria-hidden="true">
+      <div class="mock-phone">
+        <div class="mock-step">1. 右下角「我的」页</div>
+        <div class="mock-screen">
+          <div class="mock-list" style="margin-top:auto">
+            <div class="mock-row hit"><span>关于 APP</span><span class="mock-tag">点这里 ›</span></div>
+          </div>
+          <div class="mock-tabs">
+            <span>首页</span><span>消息</span><span>办事</span><span class="on">我的</span>
+          </div>
+        </div>
+      </div>
+      <div class="mock-phone">
+        <div class="mock-step">2.「关于App」页内</div>
+        <div class="mock-screen">
+          <div class="mock-ver">版本：V7.09 · <b>补丁 v1.6</b></div>
+          <div class="mock-list">
+            <div class="mock-row hit"><span>检查更新</span><span class="mock-tag">更新补丁</span></div>
+            <div class="mock-row hit"><span>补丁设置</span><span class="mock-tag">开关功能</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="where-legend">
+      <div><b>检查更新</b>：直接复用这一行按钮，有新版时只下几百 KB 增量包安装。</div>
+      <div><b>补丁设置</b>：可一键关闭「补丁功能」恢复学校原版界面，或开启「接收测试版」。</div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>数据直连学校系统，仅替换页面交互</span>
+    <a href="admin/">管理页面 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+  </footer>
 </main>
 <script>
 (function () {
   "use strict";
   var box = document.getElementById("app");
+  var downloaded = false;
+
+  if (/MicroMessenger\/|QQ\//i.test(navigator.userAgent || "")) {
+    document.getElementById("uaWarn").hidden = false;
+  }
+
+  document.querySelectorAll("[data-toggle]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var input = document.getElementById(btn.getAttribute("data-toggle"));
+      if (!input) return;
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      if ( input.id === "sp" ) {
+        var sp2 = document.getElementById("sp2");
+        if (sp2) sp2.type = input.type;
+      }
+    });
+  });
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -77,30 +728,63 @@ a{color:var(--blue);text-decoration:none}
   }
   function size(n) {
     if (!n) return "";
-    if (n >= 1048576) return Math.round(n / 1048576) + " MB";
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace(/\.0$/, "") + " MB";
     return Math.max(1, Math.round(n / 1024)) + " KB";
   }
-  function row(k, v) {
-    return '<div class="row"><span class="k">' + k + '</span><span class="v">' + v + "</span></div>";
+  function fmtTime(t) {
+    var s = String(t || "");
+    return s.length >= 16 ? s.slice(5, 16) : (s || "—");
   }
 
   function render(info) {
     document.getElementById("setup").hidden = !info.setup;
     var p = info.stable;
     if (!p) {
-      box.innerHTML = '<div class="empty">还没有可以下载的版本，过一会儿再来。</div>';
+      box.innerHTML =
+        '<div class="state-box">' +
+          '<span class="state-left">还没有可以下载的正式版，请稍后再看</span>' +
+          '<button class="btn-inline" type="button" id="retryBtn">刷新</button>' +
+        "</div>";
+      document.getElementById("retryBtn").addEventListener("click", function () { load(true); });
       return;
     }
-    var html = row("版本", esc(p.version));
-    if (p.app_version) html += row("学校 App", "V" + esc(p.app_version));
-    if (p.time) html += row("更新时间", esc(String(p.time).slice(5, 16)));
-    var msg = String(p.message || "").replace(/\s*\(#\d+\)\s*$/, "");  // 去掉结尾的 PR 编号
-    if (msg) html += row("更新内容", esc(msg));
-    html += '<div class="acts"><a class="btn" href="' + esc(p.apk) + '">下载安装包' + (p.size ? " · " + size(p.size) : "") + "</a></div>";
+    var msg = String(p.message || "").replace(/\s*\(#\d+\)\s*$/, "");
+    var html = '<div class="stats">' +
+      '<div class="stat"><div class="stat-k">当前版本</div><div class="stat-v">' + esc(p.version || "—") + "</div></div>" +
+      '<div class="stat"><div class="stat-k">适配官方版</div><div class="stat-v">' + (p.app_version ? "V" + esc(String(p.app_version).replace(/^[Vv]/, "")) : "—") + "</div></div>" +
+      '<div class="stat"><div class="stat-k">更新时间</div><div class="stat-v" title="' + esc(p.time || "") + '">' + esc(fmtTime(p.time)) + "</div></div>" +
+    "</div>";
+    if (msg) {
+      html += '<div class="changelog"><div class="changelog-k">本次更新</div><div class="changelog-v">' + esc(msg) + "</div></div>";
+    }
+    html += '<div class="cta-wrap">' +
+      '<a class="btn" id="dlBtn" href="' + esc(p.apk) + '">' +
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11.5M7.5 11.5L12 16l4.5-4.5"/><path d="M5 19.5h14"/></svg>' +
+        '<span>下载安装包</span>' +
+        (p.size ? '<span class="btn-sub">· ' + size(p.size) + "</span>" : "") +
+      "</a>" +
+      '<p class="cta-note' + (downloaded ? " ok" : "") + '" id="dlHint">' +
+        (downloaded ? "已触发下载，下载完成后打开安装；若装有学校原版请先卸载" : "首次安装前请先卸载手机上的学校原版 App") +
+      "</p>" +
+    "</div>";
     box.innerHTML = html;
+    var dl = document.getElementById("dlBtn");
+    if (dl) {
+      dl.addEventListener("click", function () {
+        downloaded = true;
+        var hint = document.getElementById("dlHint");
+        if (hint) {
+          hint.className = "cta-note ok";
+          hint.textContent = "已触发下载，下载完成后打开安装；若装有学校原版请先卸载";
+        }
+      });
+    }
   }
 
-  function load() {
+  function load(manual) {
+    if (manual) {
+      box.innerHTML = '<div class="state-box"><span class="state-left"><span class="spin"></span><span>正在刷新…</span></span></div>';
+    }
     var x = new XMLHttpRequest();
     x.open("GET", "info.json?t=" + Date.now());
     x.timeout = 10000;
@@ -114,10 +798,15 @@ a{color:var(--blue);text-decoration:none}
     x.send();
   }
   function failed() {
-    box.innerHTML = '<div class="empty bad">连不上服务器，等一下再刷新试试。</div>';
+    box.innerHTML =
+      '<div class="state-box bad">' +
+        '<span class="state-left">连不上服务器，请稍后再试</span>' +
+        '<button class="btn-inline" type="button" id="retryBtn">重试</button>' +
+      "</div>";
+    var btn = document.getElementById("retryBtn");
+    if (btn) btn.addEventListener("click", function () { load(true); });
   }
 
-  // 第一次使用：设置管理员账号，设置好直接进管理页（服务器会顺便登录）
   document.getElementById("setup").addEventListener("submit", function (e) {
     e.preventDefault();
     var $ = function (id) { return document.getElementById(id); };
@@ -125,10 +814,12 @@ a{color:var(--blue);text-decoration:none}
     var fail = function (text) { err.textContent = text; err.hidden = false; };
     if (btn.disabled) return;
     err.hidden = true;
+    var u = $("su").value.trim();
+    if (!u || /\s/.test(u) || u.length > 32) return fail("用户名不能为空或包含空格，最多 32 位");
     if ($("sp").value.length < 8) return fail("密码至少 8 位");
-    if ($("sp").value !== $("sp2").value) return fail("两次输的密码不一样");
+    if ($("sp").value !== $("sp2").value) return fail("两次输入的密码不一致");
     btn.disabled = true;
-    btn.innerHTML = '<span class="spin"></span>保存中';
+    btn.innerHTML = '<span class="spin"></span><span>保存中…</span>';
     var x = new XMLHttpRequest();
     x.open("POST", "admin/setup");
     x.setRequestHeader("Content-Type", "application/json");
@@ -136,13 +827,13 @@ a{color:var(--blue);text-decoration:none}
     x.onloadend = function () {
       var r = {};
       try { r = JSON.parse(x.responseText); } catch (e2) {}
-      if (r.ok) { location.href = "admin/#new"; return; }  // #new：管理页知道是刚登录的，没存上登录状态会提示
+      if (r.ok) { location.href = "admin/#new"; return; }
       btn.disabled = false;
-      btn.textContent = "保存，进管理页";
-      fail(x.status ? (r.error || "没保存上，再试一次") : "连不上服务器");
-      if (x.status === 409) load();  // 别人已经设置过了：表单收起来
+      btn.textContent = "保存并进入管理页";
+      fail(x.status ? (r.error || "保存失败，请再试一次") : "连不上服务器");
+      if (x.status === 409) load();
     };
-    x.send(JSON.stringify({ user: $("su").value.trim(), password: $("sp").value }));
+    x.send(JSON.stringify({ user: u, password: $("sp").value }));
   });
 
   document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });

@@ -21,7 +21,7 @@ RUN curl -fsSL -o /opt/apktool.jar "$APKTOOL_URL" \
  && chmod +x /usr/local/bin/apktool \
  && apktool --version
 
-COPY server.py page.html admin.html zdelta.py /app/
+COPY server.py page.html admin.html icon.png zdelta.py /app/
 VOLUME /data
 EXPOSE 8090
 HEALTHCHECK --interval=60s --timeout=5s CMD curl -s -o /dev/null http://127.0.0.1:8090/ || exit 1

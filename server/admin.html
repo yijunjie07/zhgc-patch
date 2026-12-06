@@ -5,109 +5,962 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>补丁管理</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 5 54 54'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%233b82f6'/%3E%3Cstop offset='1' stop-color='%231a5fd0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M10 25C10 13 13.5 6.5 19.8 10.8L26 15.8c3-.7 9-.7 12 0l6.2-5C50.5 6.5 54 13 54 25l1.8 10.5C56.8 49 47.5 56.5 32 56.5S7.2 49 8.2 35.5Z' fill='url(%23g)'/%3E%3Cpath d='M14.8 21.5c0-5.5 2-8.2 5-6l3.2 2.8c-3 1-5.8 2-8.2 3.2Z' fill='%2393c5fd' opacity='.78'/%3E%3Cpath d='M49.2 21.5c0-5.5-2-8.2-5-6L41 18.3c3 1 5.8 2 8.2 3.2Z' fill='%2393c5fd' opacity='.78'/%3E%3Cellipse cx='32' cy='39.2' rx='19' ry='13.8' fill='%23fff'/%3E%3Cellipse cx='17.8' cy='41.6' rx='3.5' ry='2.1' fill='%23fda4af' opacity='.85'/%3E%3Cellipse cx='46.2' cy='41.6' rx='3.5' ry='2.1' fill='%23fda4af' opacity='.85'/%3E%3Ccircle cx='23.5' cy='36' r='2.9' fill='%231e293b'/%3E%3Ccircle cx='24.5' cy='35' r='1.05' fill='%23fff'/%3E%3Ccircle cx='40.5' cy='36' r='2.9' fill='%231e293b'/%3E%3Ccircle cx='41.5' cy='35' r='1.05' fill='%23fff'/%3E%3Ccircle cx='23.5' cy='36' r='5.8' fill='none' stroke='%23334155' stroke-width='2.1'/%3E%3Ccircle cx='40.5' cy='36' r='5.8' fill='none' stroke='%23334155' stroke-width='2.1'/%3E%3Cpath d='M29.3 36h5.4' stroke='%23334155' stroke-width='2.1' stroke-linecap='round'/%3E%3Cpath d='M29 42.2q3 2.2 6 0' fill='none' stroke='%231e293b' stroke-width='2.1' stroke-linecap='round'/%3E%3Cg transform='translate(42.2 21.3) rotate(26)'%3E%3Crect x='-10.2' y='-4.6' width='20.4' height='9.2' rx='4.6' fill='%23fed7aa' stroke='%23fff' stroke-width='2'/%3E%3Crect x='-3.6' y='-4.6' width='7.2' height='9.2' fill='%23fb923c' opacity='.45'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-:root{--bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--sub:#8a8a8e;--line:#e3e3e8;--blue:#0a64d6;--green:#1f9d55;--red:#d70015;--orange:#b25e00}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#98989f;--line:#38383a;--blue:#4c9bff;--green:#30d158;--red:#ff453a;--orange:#ff9f0a}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif}
-main{max-width:600px;margin:0 auto;padding:22px 16px 40px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
-h1{font-size:24px;line-height:1.2;font-weight:700;margin:0}
-.status{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px}
-.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--sub)}
-.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}.dot.warn{background:var(--orange)}
-.result{color:var(--sub);font-size:13px;margin:2px 0 0 17px;min-height:19px}
-.result.bad{color:var(--red);white-space:pre-wrap}
-.result.warn{color:var(--orange)}
-.result.done{color:var(--text)}
-h2{font-size:13px;font-weight:400;color:var(--sub);margin:26px 14px 7px}
-.group{background:var(--card);border-radius:12px;overflow:hidden}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 14px;position:relative}
-.row+.row::before,.line::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
-.k{color:var(--sub);flex:none}
-.v{text-align:right;min-width:0;overflow-wrap:anywhere}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
-.warn{color:var(--orange)}
-.line{position:relative;padding:11px 14px;font-size:13px;color:var(--sub)}
-.line.bad{color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}
-.line.warn{color:var(--orange)}
-.acts{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}
-.acts::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
-.empty{padding:13px 14px;color:var(--sub)}
-a{color:var(--blue);text-decoration:none}
-button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;-webkit-tap-highlight-color:transparent}
-.btn{background:var(--blue);color:#fff;padding:8px 16px}
-#check{background:transparent;color:var(--blue);padding:6px 0;font-size:16px}
-#check:disabled{color:var(--sub);cursor:default}
-.spin{width:13px;height:13px;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.foot{color:var(--sub);font-size:13px;margin:22px 14px 0}
-.link{background:transparent;color:var(--blue);padding:0;font-size:inherit}
-.ghost{background:transparent;color:var(--blue);padding:8px 2px}
-.row input{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--text);text-align:right;outline:none;padding:0}
-.edit{position:relative;padding:11px 14px 0}
-.edit input{width:100%;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;outline:none}
-.edit input:focus{border-color:var(--blue)}
-.hint{padding:8px 14px 0;font-size:13px;color:var(--sub)}
-.btns{display:flex;align-items:center;gap:14px}
-.ok{color:var(--green)}
-.err{color:var(--red);font-size:13px}
-.login-acts{display:flex;align-items:center;gap:14px;margin:14px 2px 0}
-.login-group{margin-top:22px}
-[hidden]{display:none!important}
+:root {
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --subtle: #f7f8fa;
+  --text: #141619;
+  --text2: #4a5058;
+  --sub: #7c838d;
+  --line: rgba(15, 23, 42, 0.08);
+  --line-strong: rgba(15, 23, 42, 0.16);
+  --blue: #1a5fd0;
+  --blue-hover: #1550b5;
+  --blue-soft: rgba(26, 95, 208, 0.09);
+  --green: #18864b;
+  --green-soft: rgba(24, 134, 75, 0.10);
+  --orange: #b85d00;
+  --orange-soft: rgba(184, 93, 0, 0.10);
+  --red: #cc2229;
+  --red-soft: rgba(204, 34, 41, 0.09);
+  --ease: cubic-bezier(.33, 1, .68, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0e11;
+    --card: #16181d;
+    --subtle: #1e2128;
+    --text: #eef0f4;
+    --text2: #b4b9c4;
+    --sub: #7d8492;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --blue: #4c8dff;
+    --blue-hover: #649dff;
+    --blue-soft: rgba(76, 141, 255, 0.15);
+    --green: #34c769;
+    --green-soft: rgba(52, 199, 105, 0.15);
+    --orange: #ff9f2e;
+    --orange-soft: rgba(255, 159, 46, 0.15);
+    --red: #ff5a52;
+    --red-soft: rgba(255, 90, 82, 0.15);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14.5px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button {
+  font: inherit;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.num { font-variant-numeric: tabular-nums; }
+
+/* 启动加载态 */
+.boot-wrap {
+  min-height: 70vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.boot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--text2);
+  font-size: 14px;
+}
+
+/* 登录与初始化页 */
+.auth-wrap {
+  max-width: 400px;
+  margin: 0 auto;
+  padding: clamp(32px, 10vh, 88px) 16px 40px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.auth-head {
+  padding: 22px 20px 18px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.auth-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--blue-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.auth-head h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.auth-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.auth-broken {
+  padding: 16px 20px;
+  color: var(--red);
+  background: var(--red-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  min-height: 46px;
+  position: relative;
+}
+.field + .field::before, .form-acts::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 0;
+  top: 0;
+  border-top: 1px solid var(--line);
+}
+.field-k {
+  flex: none;
+  width: 4.8em;
+  font-size: 14px;
+  color: var(--text2);
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--text);
+  outline: none;
+  padding: 11px 0;
+}
+.field input::placeholder { color: var(--sub); opacity: 0.7; }
+.eye-btn {
+  flex: none;
+  padding: 6px;
+  margin-right: -6px;
+  color: var(--sub);
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.eye-btn:hover { color: var(--text); }
+.form-acts {
+  position: relative;
+  padding: 14px 18px 16px;
+}
+.alert-inline {
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+.alert-inline.bad { background: var(--red-soft); color: var(--red); }
+.alert-inline.ok { background: var(--green-soft); color: var(--green); }
+.auth-foot {
+  margin: 16px 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--sub);
+}
+.auth-foot a {
+  color: var(--sub);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.auth-foot a:hover { color: var(--blue); text-decoration: none; }
+
+/* 按钮体系 */
+.btn, .btn-sm, .nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 9px;
+  font-weight: 600;
+  text-decoration: none !important;
+  transition: background-color .15s, color .15s, border-color .15s, transform .15s var(--ease), opacity .15s;
+  font-variant-numeric: tabular-nums;
+}
+.btn {
+  padding: 10px 16px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 14.5px;
+}
+.btn.full { width: 100%; padding: 11px 16px; }
+.btn:hover { background: var(--blue-hover); }
+.btn:active, .btn-sm:active, .nav-btn:active { transform: scale(.98); }
+.btn:disabled, .btn-sm:disabled { opacity: 0.58; cursor: default; transform: none; }
+.btn.warn { background: var(--orange); color: #fff; }
+.btn.warn:hover { filter: brightness(0.95); }
+
+.btn-sm {
+  padding: 7px 13px;
+  font-size: 13.5px;
+  border-radius: 8px;
+}
+.btn-sm.primary { background: var(--blue); color: #fff; }
+.btn-sm.primary:hover { background: var(--blue-hover); }
+.btn-sm.subtle {
+  background: var(--subtle);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-weight: 500;
+}
+.btn-sm.subtle:hover { background: var(--line); }
+.btn-sm.danger-soft {
+  background: var(--red-soft);
+  color: var(--red);
+  font-weight: 500;
+}
+.btn-sm.ghost {
+  background: transparent;
+  color: var(--sub);
+  font-weight: 500;
+  padding: 7px 10px;
+}
+.btn-sm.ghost:hover { color: var(--text); background: var(--subtle); }
+
+/* 控制台主布局 */
+.panel-wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 22px 16px calc(48px + env(safe-area-inset-bottom));
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.brand-ico {
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.brand-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nav-btn {
+  padding: 6px 11px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--text2);
+}
+.nav-btn.ico {
+  padding: 6px 8px;
+  line-height: 0;
+}
+.nav-btn:hover { color: var(--text); border-color: var(--line-strong); }
+
+/* 顶部实时状态卡片 */
+.status-card { margin-bottom: 16px; }
+.status-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 18px;
+}
+.status-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.ind-wrap {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sub);
+}
+.dot.ok { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+.dot.warn { background: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
+.dot.bad { background: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+.spin {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin .75s linear infinite;
+}
+.spin.blue { color: var(--blue); width: 15px; height: 15px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.status-texts { min-width: 0; flex: 1; }
+.status-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+.status-meta {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--sub);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.status-meta .fresh { color: var(--green); font-weight: 500; }
+.status-meta .warn-txt { color: var(--orange); }
+
+.status-detail {
+  border-top: 1px solid var(--line);
+  padding: 11px 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.status-detail.bad {
+  background: var(--red-soft);
+  color: var(--red);
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+.status-detail.warn {
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+
+/* 学校新版本底包提示卡片 */
+.upgrade-card {
+  margin-bottom: 16px;
+  border-color: rgba(184, 93, 0, 0.25);
+}
+.upgrade-card.bad { border-color: rgba(204, 34, 41, 0.28); }
+.upgrade-body {
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.upgrade-info { min-width: 220px; flex: 1; }
+.upgrade-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.upgrade-desc {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text2);
+  line-height: 1.5;
+}
+.upgrade-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 徽章标签 */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.badge.neutral { background: var(--subtle); color: var(--sub); border: 1px solid var(--line); font-weight: 500; }
+.badge.ok { background: var(--green-soft); color: var(--green); }
+.badge.blue { background: var(--blue-soft); color: var(--blue); }
+.badge.warn { background: var(--orange-soft); color: var(--orange); }
+.badge.bad { background: var(--red-soft); color: var(--red); }
+
+/* 分区标题与双列网格 */
+.sec-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sub);
+  margin: 22px 4px 9px;
+}
+.chan-grid, .sys-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+.sys-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+@media (min-width: 720px) {
+  .chan-grid, .sys-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+/* 版本通道卡片 */
+.chan-card {
+  display: flex;
+  flex-direction: column;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.commit-box {
+  margin: 13px 16px 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--subtle);
+}
+.commit-msg {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.commit-sub {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.kv-list { padding: 4px 0; }
+.kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  padding: 9px 16px;
+  position: relative;
+  font-size: 13.5px;
+}
+.kv + .kv::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  border-top: 1px solid var(--line);
+}
+.kv .k { color: var(--sub); flex: none; }
+.kv .v {
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.kv .v.muted { color: var(--sub); }
+.kv .v.warn { color: var(--orange); font-weight: 500; }
+
+.empty-chan {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.notice {
+  margin: 0 16px 12px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.notice:first-child { margin-top: 12px; }
+.notice.info { background: var(--subtle); color: var(--sub); }
+.notice.warn { background: var(--orange-soft); color: var(--orange); }
+.notice.ok { background: var(--green-soft); color: var(--green); }
+.notice.bad {
+  background: var(--red-soft);
+  color: var(--red);
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.notice-title {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* 磁盘进度条 */
+.disk-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.disk-bar {
+  display: block;
+  width: 96px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.disk-fill {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 3px;
+}
+.disk-fill.warn { background: var(--orange); }
+
+/* 内联编辑表单（学校接口 & 账号） */
+.inline-form { padding: 12px 16px 14px; }
+.input-box {
+  width: 100%;
+  font: 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  background: var(--subtle);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 9px 11px;
+  outline: none;
+  transition: border-color .15s;
+}
+.input-box.sans {
+  font-family: inherit;
+  font-size: 14px;
+}
+.input-box:focus { border-color: var(--blue); background: var(--card); }
+.form-row + .form-row { margin-top: 10px; }
+.form-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text2);
+  margin-bottom: 5px;
+}
+.text-btn {
+  font-size: 12px;
+  color: var(--blue);
+  padding: 0;
+}
+.text-btn:hover { text-decoration: underline; }
+.form-hint {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.45;
+}
+.edit-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.btn-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.err-text {
+  font-size: 12.5px;
+  color: var(--red);
+}
+
+/* 内置日志查看器弹窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(8, 10, 14, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.modal {
+  width: 100%;
+  max-width: 820px;
+  max-height: min(82vh, 740px);
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.modal-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  flex: none;
+}
+.log-select {
+  min-width: 0;
+  max-width: 260px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--subtle);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 4px 8px;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.modal-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.log-body {
+  flex: 1;
+  min-height: 240px;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  background: #101216;
+  color: #d7dce5;
+  font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-line-ok { color: #4ade80; }
+.log-line-bad { color: #f87171; font-weight: 600; }
+.log-line-sec { color: #7aa8ff; font-weight: 600; }
+
+@media (max-width: 560px) {
+  .status-main { flex-direction: column; align-items: stretch; }
+  .status-main #check { width: 100%; }
+  .modal-backdrop { padding: 0; align-items: flex-end; }
+  .modal { max-height: 86vh; border-radius: 16px 16px 0 0; border-bottom: 0; }
+}
 </style>
 </head>
 <body>
-<main id="boot">
-  <div class="status"><span class="spin"></span><span>正在连接服务器…</span></div>
+<main class="boot-wrap" id="boot">
+  <div class="boot-pill"><span class="spin blue"></span><span>正在连接管理服务…</span></div>
 </main>
-<main id="login" hidden>
-  <h1 id="loginTitle">管理登录</h1>
-  <div class="group" id="loginOff" hidden><div class="line bad" id="loginOffText"></div></div>
-  <form id="loginForm">
-    <div class="group login-group">
-      <label class="row"><span class="k">用户名</span><input id="user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
-      <label class="row"><span class="k">密码</span><input id="pass" name="password" type="password" autocomplete="current-password" required></label>
-      <label class="row" id="pass2Row" hidden><span class="k">再输一次</span><input id="pass2" type="password" autocomplete="new-password"></label>
+
+<main class="auth-wrap" id="login" hidden>
+  <div class="card">
+    <div class="auth-head">
+      <div class="auth-badge" aria-hidden="true">
+        <svg width="34" height="34" viewBox="5 5 54 54">
+          <defs><linearGradient id="ag1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1a5fd0"/></linearGradient></defs>
+          <path d="M10 25C10 13 13.5 6.5 19.8 10.8L26 15.8c3-.7 9-.7 12 0l6.2-5C50.5 6.5 54 13 54 25l1.8 10.5C56.8 49 47.5 56.5 32 56.5S7.2 49 8.2 35.5Z" fill="url(#ag1)"/>
+          <path d="M14.8 21.5c0-5.5 2-8.2 5-6l3.2 2.8c-3 1-5.8 2-8.2 3.2Z" fill="#93c5fd" opacity=".78"/>
+          <path d="M49.2 21.5c0-5.5-2-8.2-5-6L41 18.3c3 1 5.8 2 8.2 3.2Z" fill="#93c5fd" opacity=".78"/>
+          <ellipse cx="32" cy="39.2" rx="19" ry="13.8" fill="#fff"/>
+          <ellipse cx="17.8" cy="41.6" rx="3.5" ry="2.1" fill="#fda4af" opacity=".85"/>
+          <ellipse cx="46.2" cy="41.6" rx="3.5" ry="2.1" fill="#fda4af" opacity=".85"/>
+          <circle cx="23.5" cy="36" r="2.9" fill="#1e293b"/><circle cx="24.5" cy="35" r="1.05" fill="#fff"/>
+          <circle cx="40.5" cy="36" r="2.9" fill="#1e293b"/><circle cx="41.5" cy="35" r="1.05" fill="#fff"/>
+          <circle cx="23.5" cy="36" r="5.8" fill="none" stroke="#334155" stroke-width="2.1"/>
+          <circle cx="40.5" cy="36" r="5.8" fill="none" stroke="#334155" stroke-width="2.1"/>
+          <path d="M29.3 36h5.4" stroke="#334155" stroke-width="2.1" stroke-linecap="round"/>
+          <path d="M29 42.2q3 2.2 6 0" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linecap="round"/>
+          <g transform="translate(42.2 21.3) rotate(26)">
+            <rect x="-10.2" y="-4.6" width="20.4" height="9.2" rx="4.6" fill="#fed7aa" stroke="#fff" stroke-width="2"/>
+            <rect x="-3.6" y="-4.6" width="7.2" height="9.2" fill="#fb923c" opacity=".45"/>
+          </g>
+        </svg>
+      </div>
+      <div>
+        <h1 id="loginTitle">管理登录</h1>
+        <p class="auth-sub" id="loginSub">登录后查看打包状态、测试版与服务器设置</p>
+      </div>
     </div>
-    <div class="login-acts"><button class="btn" id="loginBtn" type="submit">登录</button><span class="err" id="loginErr"></span></div>
-  </form>
-  <p class="foot"><a href="../">下载页面</a></p>
+    <div class="auth-broken" id="loginOff" hidden></div>
+    <form id="loginForm">
+      <label class="field">
+        <span class="field-k">用户名</span>
+        <input id="user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="管理员用户名" required>
+      </label>
+      <label class="field">
+        <span class="field-k">密码</span>
+        <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="输入密码" required>
+        <button class="eye-btn" type="button" data-eye="pass" aria-label="显示或隐藏密码">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </label>
+      <label class="field" id="pass2Row" hidden>
+        <span class="field-k">确认密码</span>
+        <input id="pass2" type="password" autocomplete="new-password" placeholder="再次输入密码">
+      </label>
+      <div class="form-acts">
+        <div class="alert-inline bad" id="loginErr" hidden></div>
+        <button class="btn full" id="loginBtn" type="submit">登录</button>
+      </div>
+    </form>
+  </div>
+  <div class="auth-foot">
+    <a href="../">← 返回下载页面</a>
+    <a id="loginGh" href="https://github.com/yijunjie07/zhgc-patch" target="_blank" rel="noopener" title="GitHub 仓库">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </div>
 </main>
-<main id="panel" hidden>
-  <header>
-    <h1>补丁管理</h1>
-    <button id="check" type="button">马上检查</button>
+
+<main class="panel-wrap" id="panel" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-ico" viewBox="5 5 54 54" aria-hidden="true">
+        <defs><linearGradient id="ag2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1a5fd0"/></linearGradient></defs>
+        <path d="M10 25C10 13 13.5 6.5 19.8 10.8L26 15.8c3-.7 9-.7 12 0l6.2-5C50.5 6.5 54 13 54 25l1.8 10.5C56.8 49 47.5 56.5 32 56.5S7.2 49 8.2 35.5Z" fill="url(#ag2)"/>
+        <path d="M14.8 21.5c0-5.5 2-8.2 5-6l3.2 2.8c-3 1-5.8 2-8.2 3.2Z" fill="#93c5fd" opacity=".78"/>
+        <path d="M49.2 21.5c0-5.5-2-8.2-5-6L41 18.3c3 1 5.8 2 8.2 3.2Z" fill="#93c5fd" opacity=".78"/>
+        <ellipse cx="32" cy="39.2" rx="19" ry="13.8" fill="#fff"/>
+        <ellipse cx="17.8" cy="41.6" rx="3.5" ry="2.1" fill="#fda4af" opacity=".85"/>
+        <ellipse cx="46.2" cy="41.6" rx="3.5" ry="2.1" fill="#fda4af" opacity=".85"/>
+        <circle cx="23.5" cy="36" r="2.9" fill="#1e293b"/><circle cx="24.5" cy="35" r="1.05" fill="#fff"/>
+        <circle cx="40.5" cy="36" r="2.9" fill="#1e293b"/><circle cx="41.5" cy="35" r="1.05" fill="#fff"/>
+        <circle cx="23.5" cy="36" r="5.8" fill="none" stroke="#334155" stroke-width="2.1"/>
+        <circle cx="40.5" cy="36" r="5.8" fill="none" stroke="#334155" stroke-width="2.1"/>
+        <path d="M29.3 36h5.4" stroke="#334155" stroke-width="2.1" stroke-linecap="round"/>
+        <path d="M29 42.2q3 2.2 6 0" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linecap="round"/>
+        <g transform="translate(42.2 21.3) rotate(26)">
+          <rect x="-10.2" y="-4.6" width="20.4" height="9.2" rx="4.6" fill="#fed7aa" stroke="#fff" stroke-width="2"/>
+          <rect x="-3.6" y="-4.6" width="7.2" height="9.2" fill="#fb923c" opacity=".45"/>
+        </g>
+      </svg>
+      <div>
+        <h1>补丁管理</h1>
+        <p class="brand-sub mono" id="repoSub">正在同步状态…</p>
+      </div>
+    </div>
+    <nav class="top-nav">
+      <a class="nav-btn ico" id="ghBtn" href="https://github.com/yijunjie07/zhgc-patch" target="_blank" rel="noopener" title="GitHub 仓库" aria-label="GitHub 仓库">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+      </a>
+      <button class="nav-btn" id="logsBtn" type="button" hidden>打包日志</button>
+      <a class="nav-btn" href="../">下载页面</a>
+      <button class="nav-btn" id="logout" type="button">退出登录</button>
+    </nav>
   </header>
-  <div class="status"><span class="dot" id="dot"></span><span id="phase">正在连接服务器…</span></div>
-  <div class="result" id="result"></div>
-  <div id="channels"></div>
-  <h2>学校接口</h2>
-  <div class="group" id="school"><div class="empty">…</div></div>
-  <h2>服务器</h2>
-  <div class="group" id="server"><div class="empty">…</div></div>
-  <h2>账号</h2>
-  <div class="group" id="account"><div class="empty">…</div></div>
-  <p class="foot"><a href="../">下载页面</a> · <button class="link" id="logout" type="button">退出登录</button></p>
+
+  <section class="card status-card">
+    <div class="status-main">
+      <div class="status-left">
+        <div class="ind-wrap"><span class="dot" id="dot"></span></div>
+        <div class="status-texts">
+          <div class="status-title" id="phase">正在连接服务器…</div>
+          <div class="status-meta" id="timing"></div>
+        </div>
+      </div>
+      <button class="btn-sm primary" id="check" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0 2 5.3"/><path d="M20 4v7h-7"/></svg>
+        <span>立即检查</span>
+      </button>
+    </div>
+    <div class="status-detail" id="result" hidden></div>
+  </section>
+
+  <section id="nextBase" hidden></section>
+
+  <div class="sec-label">发布通道</div>
+  <div class="chan-grid" id="channels"></div>
+
+  <div class="sec-label">系统与配置</div>
+  <div class="sys-grid">
+    <div class="card" id="server"><div class="empty-chan">正在加载…</div></div>
+    <div class="sys-stack">
+      <div class="card" id="school"><div class="empty-chan">正在加载…</div></div>
+      <div class="card" id="account"><div class="empty-chan">正在加载…</div></div>
+    </div>
+  </div>
 </main>
+
+<div class="modal-backdrop" id="logModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+    <div class="modal-head">
+      <div class="modal-left">
+        <span class="modal-title" id="logModalTitle">打包日志</span>
+        <select class="log-select" id="logSelect" aria-label="选择日志文件"></select>
+      </div>
+      <div class="modal-tools">
+        <button class="btn-sm subtle" id="logReload" type="button">刷新</button>
+        <button class="btn-sm subtle" id="logCopy" type="button">复制</button>
+        <a class="btn-sm subtle" id="logRaw" href="#" target="_blank" rel="noopener">新窗口 ↗</a>
+        <button class="btn-sm ghost" id="logClose" type="button" aria-label="关闭">关闭</button>
+      </div>
+    </div>
+    <pre class="log-body" id="logBody">正在读取日志…</pre>
+  </div>
+</div>
+
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var st = null;
   var skew = 0;            // 服务器时间 - 本机时间（秒）
-  var checking = false;    // 点了「马上检查」，还没看到这次检查的结果
+  var checking = false;    // 点了「立即检查」，还没看到这轮结果
   var checkFrom = 0;
-  var clickedAt = 0;       // 本机时间：按钮至少转 0.8 秒，看得出点上了
-  var doneAt = 0;          // 本机时间：刚检查完，结果高亮显示一会儿
+  var clickedAt = 0;       // 按钮至少转 0.8 秒，有明确点击反馈
+  var doneAt = 0;          // 刚检查完，结果短暂高亮
   var timer = null;
+  var tickTimer = null;
   var failures = 0;
+  var isOffline = false;
+
+  var promoteArmed = false;
+  var promoteBusy = false;
+  var promoteTimer = null;
+  var promoteErr = "";
+
+  var schoolEditing = false;
+  var schoolMsg = null;
+  var accountEditing = ""; // "" / "user" / "password"
+  var accountMsg = null;
+
+  var currentLog = "";
+  var rawLogText = "";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
+  }
+  function setHtml(el, html) {
+    if (el._h !== html) {
+      el._h = html;
+      el.innerHTML = html;
+    }
   }
   function nowS() { return Date.now() / 1000 + skew; }
   function span(sec) {
@@ -125,131 +978,549 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   function size(n) {
     if (!n) return "";
     if (n >= 1073741824) return (n / 1073741824).toFixed(1) + " GB";
-    if (n >= 1048576) return Math.round(n / 1048576) + " MB";
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace(/\.0$/, "") + " MB";
     return Math.max(1, Math.round(n / 1024)) + " KB";
   }
-  function row(k, v, cls) {
-    return '<div class="row"><span class="k">' + k + '</span><span class="v' + (cls ? " " + cls : "") + '">' + v + "</span></div>";
+  function fmtTime(t) {
+    var s = String(t || "");
+    return s.length >= 16 ? s.slice(5, 16) : (s || "—");
   }
+  function verNum(v) { return String(v || "").replace(/^[Vv]/, ""); }
+  function kv(k, v, cls) {
+    return '<div class="kv"><span class="k">' + k + '</span><span class="v' + (cls ? " " + cls : "") + '">' + v + "</span></div>";
+  }
+
+  // ---- 顶部实时状态栏 ----
+  var ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0 2 5.3"/><path d="M20 4v7h-7"/></svg>';
 
   function renderStatus() {
-    var dot = $("dot"), phase = $("phase"), res = $("result");
+    if (!st || isOffline) return;
+    var dot = $("dot"), phase = $("phase"), timing = $("timing"), res = $("result");
     var busy = st.phase || checking || Date.now() - clickedAt < 800;
-    var failed = st.channels.some(function (c) { return c.error; });
-    var net = st.net && st.net.count ? st.net : null;  // 连不上 GitHub：网络问题，会自己再试
-    var text;
-    if (st.phase === "building") text = "正在打包" + esc(st.building) + " · 已 " + span(nowS() - st.phase_since);
-    else if (st.phase === "checking" || checking) text = "正在看 GitHub 有没有新提交";
-    else if (st.error) text = "上次检查出错了";
-    else if (net) text = "连不上 GitHub · 已连续 " + net.count + " 次 · " + (st.next_check > nowS() ? span(st.next_check - nowS()) + "后再试" : "马上再试");
-    else text = "空闲 · " + (st.last_check_ts ? ago(st.last_check_ts) + "检查过 · " : "") + (st.next_check > nowS() ? span(st.next_check - nowS()) + "后再看" : "马上就看");
-    dot.className = busy ? "spin" : "dot " + (st.error ? "bad" : net || failed ? "warn" : "ok");
-    phase.innerHTML = text;
-    if (st.error) {
-      res.className = "result bad";
-      res.textContent = st.error;
-    } else if (busy) {
-      res.className = "result";
-      res.textContent = "";
+    var failed = (st.channels || []).some(function (c) { return c.error; });
+    var net = st.net && st.net.count ? st.net : null;
+
+    var title = "";
+    if (st.phase === "building") {
+      title = "正在打包" + esc(st.building || "") + " · 已用时 " + span(nowS() - st.phase_since);
+    } else if (st.phase === "checking" || checking) {
+      title = "正在检查 GitHub 仓库新提交…";
+    } else if (st.error) {
+      title = "上次检查出错";
     } else if (net) {
-      res.className = "result warn";
-      res.textContent = (Date.now() - doneAt < 15000 ? "检查完了，还是连不上。" : "") +
-        (st.last_ok_ts ? "上次连上：" + ago(st.last_ok_ts) + "。下面是上次成功时的状态。" : "还没连上过 GitHub。");
+      title = "连不上 GitHub · 已连续 " + net.count + " 次";
     } else {
-      var fresh = Date.now() - doneAt < 15000;
-      res.className = "result" + (failed ? " warn" : fresh ? " done" : "");
-      res.textContent = st.last_result ? (fresh ? "检查完了：" : "上次检查：") + st.last_result + (failed && st.last_result.indexOf("失败") < 0 ? "（有版本上次打包失败，见下面）" : "") : "";
+      title = "运行正常 · 空闲监听中";
     }
+
+    var metaParts = [];
+    if (!busy) {
+      if (st.last_check_ts) metaParts.push(ago(st.last_check_ts) + "检查过");
+      if (st.next_check > nowS()) metaParts.push(span(st.next_check - nowS()) + "后自动再看");
+      else metaParts.push("即将自动检查");
+      if (!st.error && !net && st.last_result) {
+        var fresh = Date.now() - doneAt < 15000;
+        var extra = failed && st.last_result.indexOf("失败") < 0 ? "（有通道上次打包失败）" : "";
+        metaParts.push('<span class="' + (failed ? "warn-txt" : fresh ? "fresh" : "") + '">' +
+          (fresh ? "刚检查完：" : "结果：") + esc(st.last_result + extra) + "</span>");
+      }
+    } else {
+      metaParts.push("检查完成后页面会自动刷新结果");
+    }
+
+    dot.className = busy ? "spin blue" : "dot " + (st.error ? "bad" : net || failed ? "warn" : "ok");
+    setHtml(phase, title);
+    setHtml(timing, metaParts.join(" · "));
+
+    if (st.error) {
+      res.hidden = false;
+      res.className = "status-detail bad";
+      res.textContent = st.error;
+    } else if (!busy && net) {
+      res.hidden = false;
+      res.className = "status-detail warn";
+      res.textContent = (Date.now() - doneAt < 15000 ? "刚重试过，仍无法连接 GitHub。 " : "") +
+        (st.last_ok_ts ? "上次成功连上：" + ago(st.last_ok_ts) + "；下方版本卡片仍正常对外提供更新。" : "尚未成功连上过 GitHub，系统会自动继续重试。");
+    } else {
+      res.hidden = true;
+      res.textContent = "";
+    }
+
     var b = $("check");
     b.disabled = !!busy;
-    b.innerHTML = busy ? '<span class="spin"></span>' + (st.phase === "building" ? "打包中" : "检查中") : "马上检查";
+    setHtml(b, busy
+      ? '<span class="spin"></span><span>' + (st.phase === "building" ? "打包中" : "检查中") + "</span>"
+      : ICON_CHECK + "<span>立即检查</span>");
   }
 
-  function renderChannels() {
-    var html = "";
-    st.channels.forEach(function (c) {
-      html += "<h2>" + esc(c.name) + "（" + esc(c.branch) + " 分支）</h2><div class=\"group\">";
-      var p = c.published;
-      if (p) {
-        html += row("版本", esc(p.version));
-        html += row("打包时间", esc(String(p.time || "").slice(5, 16)));
-        if (p.app_version) html += row("学校 App", "V" + esc(p.app_version));
-        if (p.message) html += row("内容", esc(p.message));
-        var ps = p.patch_sizes || [];
-        html += row("增量更新", ps.length ? "从 " + ps.length + " 个旧版本更新只要下 " + size(ps[0]) + (ps[ps.length - 1] > ps[0] * 1.5 ? "～" + size(ps[ps.length - 1]) : "") : '<span class="k">没有旧版本可以增量</span>');
-        html += row("提交", esc(p.commit), "mono");
-        html += '<div class="acts"><a class="btn" href="../' + esc(p.apk) + '">下载安装包 · ' + size(p.size) + "</a>" +
-          (c.log && !c.error ? '<a href="logs/' + esc(c.log) + '">打包日志</a>' : "") + "</div>";
-      } else {
-        html += '<div class="empty">' + (c.id === "test" ? "现在没有测试版" : "还没有打包好的版本") + "</div>";
-      }
-      if (c.warn) html += '<div class="line warn">' + esc(c.warn) + "</div>";
-      if (c.note) html += '<div class="line">' + esc(c.note) + "</div>";
-      if (c.error) {
-        html += '<div class="line bad">上次打包失败（' + esc(String(c.built_at).slice(5, 16)) + "）：" + esc(c.error) + "</div>";
-        if (c.log) html += '<div class="acts"><a href="logs/' + esc(c.log) + '">看完整的打包日志</a></div>';
-      }
-      html += "</div>";
-    });
-    $("channels").innerHTML = html;
-  }
-
-  function verNum(v) { return String(v || "").replace(/^[Vv]/, ""); }
-  var promoteErr = "";  // 「用新版发正式版」没成功的原因（页面会一直重画，记在这里）
-
-  function renderServer() {
+  // ---- 学校 App 新版本底包提示 ----
+  function renderNextBase() {
+    var box = $("nextBase");
     var school = st.school_version || "", base = st.base_version || "";
     var nb = st.next_base || {};
-    var html = "";
-    html += row("已运行", span(nowS() - st.started));
-    html += row("代码", esc(st.repo), "mono");
-    html += row("检查间隔", "每 " + span(st.poll));
-    html += row("正式版用的学校 App", base ? "V" + esc(verNum(base)) : "还没打过");
-    html += row("学校官网最新", esc(school || "没问到"), school && base && verNum(school) !== verNum(base) ? "warn" : "");
-    html += row("磁盘剩余", size(st.disk_free) || "未知");
-    // 学校出了新版本：先用它打测试版，确认了再发正式版
-    if (nb.version) {
-      var v = esc(nb.version);
-      if (nb.status === "ready") {
-        html += '<div class="line warn">学校 App 新版本 ' + v + ' 已经打了测试版。手机上装测试版试一下，没问题再点：</div>' +
-          '<div class="acts"><button class="btn" id="promote" type="button">用新版发正式版</button><span class="k">' + esc(promoteErr) + "</span></div>";
-      } else if (nb.status === "failed") {
-        html += '<div class="line bad">学校 App 新版本 ' + v + ' 打包失败，补丁要跟着改（看测试版的打包日志）。正式版还用 V' + esc(verNum(base)) + '。</div>';
-      } else if (nb.status === "building") {
-        html += '<div class="line warn">学校 App 出了新版本 ' + v + '，正在用它打测试版</div>';
-      } else {
-        html += '<div class="line warn">学校 App 出了新版本 ' + v + '，等着用它打测试版</div>';
-      }
-    } else if (school && base && verNum(school) !== verNum(base)) {
-      html += '<div class="line">学校官网的版本跟正式版用的不一样，过一会儿会自动下载新版来打测试版。</div>';
-    }
-    var keep = $("server").querySelector("#promote");
-    if (keep && keep.dataset.armed && nb.status === "ready") return;  // 正在等确认，别重画把按钮弄没了
-    $("server").innerHTML = html;
-    var btn = $("server").querySelector("#promote");
-    if (btn) btn.addEventListener("click", promoteClick);
-  }
+    var testChan = (st.channels || []).filter(function (c) { return c.id === "test"; })[0] || {};
 
-  // 「用新版发正式版」：点两次才算（第一次变成「再点一次确认」，5 秒内不点就恢复）
-  function promoteClick() {
-    var btn = this;
-    if (!btn.dataset.armed) {
-      btn.dataset.armed = "1";
-      btn.textContent = "再点一次确认";
-      setTimeout(function () { if (btn.dataset.armed === "1") { delete btn.dataset.armed; btn.textContent = "用新版发正式版"; } }, 5000);
+    if (!nb.version && !(school && base && verNum(school) !== verNum(base))) {
+      box.hidden = true;
+      setHtml(box, "");
       return;
     }
-    btn.dataset.armed = "2";
+
+    box.hidden = false;
+    var curText = base ? "V" + esc(verNum(base)) : "未记录";
+    var html = "";
+
+    if (nb.version) {
+      var v = "V" + esc(verNum(nb.version));
+      if (nb.status === "ready") {
+        html = '<div class="card upgrade-card"><div class="upgrade-body">' +
+          '<div class="upgrade-info">' +
+            '<div class="upgrade-head"><span>学校新版底包测试就绪</span>' +
+              '<span class="badge neutral">' + curText + " → " + v + '</span></div>' +
+            '<div class="upgrade-desc">已用学校新版 ' + v + ' 打好测试版。请先在手机开启「接收测试版」安装试用，确认正常后再切换正式版底包。</div>' +
+            (promoteErr ? '<div class="err-text" style="margin-top:6px">' + esc(promoteErr) + "</div>" : "") +
+          '</div>' +
+          '<div class="upgrade-acts">' +
+            (promoteBusy
+              ? '<button class="btn-sm primary" type="button" disabled><span class="spin"></span><span>正在切换…</span></button>'
+              : promoteArmed
+                ? '<button class="btn warn btn-sm" id="promoteConfirm" type="button">确认切换为正式版</button>' +
+                  '<button class="btn-sm subtle" id="promoteCancel" type="button">取消</button>'
+                : '<button class="btn-sm primary" id="promote" type="button">用新版发正式版</button>') +
+          "</div></div></div>";
+      } else if (nb.status === "failed") {
+        html = '<div class="card upgrade-card bad"><div class="upgrade-body">' +
+          '<div class="upgrade-info">' +
+            '<div class="upgrade-head"><span style="color:var(--red)">学校新版 ' + v + ' 打包失败</span>' +
+              '<span class="badge bad">需适配补丁</span></div>' +
+            '<div class="upgrade-desc">新版官方 App 结构可能有变动，需调整补丁插入点后再推到 test 分支。当前正式版仍使用 ' + curText + '，不受影响。</div>' +
+          '</div>' +
+          (testChan.log ? '<div class="upgrade-acts"><a class="btn-sm danger-soft" href="logs/' + esc(testChan.log) + '" data-log="' + esc(testChan.log) + '">查看失败日志</a></div>' : "") +
+        "</div></div>";
+      } else if (nb.status === "building") {
+        html = '<div class="card upgrade-card"><div class="upgrade-body">' +
+          '<div class="upgrade-info">' +
+            '<div class="upgrade-head"><span class="spin blue"></span><span>正在用学校新版 ' + v + ' 打包测试版…</span></div>' +
+            '<div class="upgrade-desc">打好后可先装测试版验证，正式版目前继续使用 ' + curText + '。</div>' +
+          "</div></div></div>";
+      } else {
+        html = '<div class="card upgrade-card"><div class="upgrade-body">' +
+          '<div class="upgrade-info">' +
+            '<div class="upgrade-head"><span>已下载学校新版 ' + v + '</span><span class="badge warn">等待构建</span></div>' +
+            '<div class="upgrade-desc">将在下一轮检查时自动用新版官方包构建测试版。</div>' +
+          "</div></div></div>";
+      }
+    } else {
+      html = '<div class="card upgrade-card"><div class="upgrade-body">' +
+        '<div class="upgrade-info">' +
+          '<div class="upgrade-head"><span>检测到学校官网新版本 V' + esc(verNum(school)) + '</span></div>' +
+          '<div class="upgrade-desc">与当前正式版底包（' + curText + '）不同，稍后将自动下载新版并构建测试版。</div>' +
+        "</div></div></div>";
+    }
+    setHtml(box, html);
+  }
+
+  // ---- 正式版 / 测试版双通道卡片 ----
+  function renderChannels() {
+    var html = "";
+    (st.channels || []).forEach(function (c) {
+      var p = c.published;
+      var isTest = c.id === "test";
+      var verBadge = p
+        ? '<span class="badge ' + (isTest ? "blue" : "ok") + '">' + esc(p.version) + "</span>"
+        : '<span class="badge neutral">未发布</span>';
+
+      html += '<section class="card chan-card">' +
+        '<div class="card-head">' +
+          '<div class="card-title-group">' +
+            '<h2 class="card-title">' + esc(c.name) + "</h2>" +
+            '<span class="badge neutral mono">' + esc(c.branch) + "</span>" +
+          "</div>" +
+          verBadge +
+        "</div>";
+
+      if (p) {
+        html += '<div class="commit-box">' +
+          '<div class="commit-msg">' + esc(p.message || "（无提交说明）") + "</div>" +
+          '<div class="commit-sub">' +
+            '<span class="mono">#' + esc(p.commit || "—") + "</span>" +
+            "<span>·</span>" +
+            '<span title="' + esc(p.time || "") + '">打包于 ' + esc(fmtTime(p.time)) + "</span>" +
+          "</div>" +
+        "</div>";
+
+        var ps = p.patch_sizes || [];
+        var deltaTxt = ps.length
+          ? size(ps[0]) + (ps[ps.length - 1] > ps[0] * 1.5 ? " ~ " + size(ps[ps.length - 1]) : "") + "（覆盖 " + ps.length + " 个旧版）"
+          : "暂无旧版可做增量";
+
+        html += '<div class="kv-list">' +
+          (p.app_version ? kv("适配官方版", "V" + esc(verNum(p.app_version))) : "") +
+          kv("安装包大小", size(p.size) || "—") +
+          kv("增量补丁", esc(deltaTxt), ps.length ? "" : "muted") +
+        "</div>";
+      } else if (!c.error) {
+        var emptyTxt = c.note || (isTest ? "当前没有单独发布的测试版" : "还没有打包好的正式版");
+        html += '<div class="empty-chan">' + esc(emptyTxt) + "</div>";
+      }
+
+      if (c.warn) {
+        html += '<div class="notice warn"' + (!p ? ' style="margin-top:12px"' : "") + ">" + esc(c.warn) + "</div>";
+      }
+      if (p && c.note) {
+        html += '<div class="notice info">' + esc(c.note) + "</div>";
+      }
+      if (c.error) {
+        html += '<div class="notice bad"' + (!p && !c.warn ? ' style="margin-top:12px"' : "") + '><div class="notice-title">上次打包失败（' + esc(fmtTime(c.built_at)) + "）</div>" +
+          esc(c.error) + "</div>";
+      }
+
+      if (p || c.log) {
+        html += '<div class="card-foot">';
+        if (p) {
+          html += '<a class="btn-sm primary" href="../' + esc(p.apk) + '">下载 APK · ' + size(p.size) + "</a>";
+        } else {
+          html += "<span></span>";
+        }
+        if (c.log) {
+          html += '<a class="btn-sm ' + (c.error ? "danger-soft" : "subtle") + '" href="logs/' + esc(c.log) + '" data-log="' + esc(c.log) + '">' +
+            (c.error ? "查看失败日志" : "打包日志") + "</a>";
+        }
+        html += "</div>";
+      }
+      html += "</section>";
+    });
+    setHtml($("channels"), html);
+  }
+
+  // ---- 服务器信息 ----
+  function renderServer() {
+    var school = st.school_version || "", base = st.base_version || "";
+    var mismatch = !!(school && base && verNum(school) !== verNum(base));
+    var free = st.disk_free || 0, total = st.disk_total || 0;
+    var diskHtml = size(free) || "未知";
+    if (free && total && total >= free) {
+      var usedPct = Math.min(100, Math.max(2, Math.round(((total - free) / total) * 100)));
+      var lowDisk = free < 2 * 1073741824;
+      diskHtml = '<span class="disk-wrap">' +
+        '<span class="' + (lowDisk ? "warn" : "") + '">剩余 ' + size(free) + " / " + size(total) + "</span>" +
+        '<span class="disk-bar"><span class="disk-fill' + (lowDisk ? " warn" : "") + '" style="width:' + usedPct + '%"></span></span>' +
+      "</span>";
+    }
+
+    var repoClean = String(st.repo || "").replace(/\.git$/, "");
+    var ghUrl = /^github\.com\/[\w.-]+\/[\w.-]+$/.test(repoClean) ? "https://" + repoClean : "https://github.com/yijunjie07/zhgc-patch";
+    $("ghBtn").href = ghUrl;
+    var html = '<div class="card-head"><h2 class="card-title">服务器状态</h2>' +
+      '<span class="badge neutral num">运行 ' + span(nowS() - st.started) + "</span></div>" +
+      '<div class="kv-list">' +
+        kv("代码仓库", repoClean ? '<a href="' + esc(ghUrl) + '" target="_blank" rel="noopener">' + esc(repoClean) + "</a>" : "—", "mono") +
+        kv("自动检查间隔", "每 " + span(st.poll)) +
+        kv("正式版底包", base ? "V" + esc(verNum(base)) : "尚未打包", base ? "" : "muted") +
+        kv("学校官网最新", school ? "V" + esc(verNum(school)) : "暂未获取", mismatch ? "warn" : (school ? "" : "muted")) +
+        kv("磁盘空间", diskHtml) +
+      "</div>";
+    setHtml($("server"), html);
+    setHtml($("repoSub"), esc(repoClean) + (st.poll ? " · 每 " + span(st.poll) + "检查" : ""));
+
+    var logs = collectLogs();
+    $("logsBtn").hidden = logs.length === 0;
+  }
+
+  // ---- 学校版本接口配置 ----
+  function renderSchool() {
+    if (schoolEditing) return;
+    var sc = st.school || {};
+    var direct = !sc.base || sc.base === sc.origin;
+    var html = '<div class="card-head">' +
+      '<div class="card-title-group"><h2 class="card-title">学校版本接口</h2>' +
+        '<span class="badge ' + (direct ? "neutral" : "blue") + '">' + (direct ? "直连学校" : "反向代理") + "</span>" +
+      "</div>" +
+      '<button class="btn-sm subtle" id="schoolEdit" type="button">修改</button>' +
+    "</div>" +
+    '<div class="kv-list">' +
+      kv("接口地址", esc(sc.base || "—"), "mono") +
+      (sc.ts ? kv("最近探测", ago(sc.ts) + " · " + (sc.error ? '<span class="warn">未获取到</span>' : "版本 V" + esc(verNum(st.school_version || "")))) : "") +
+    "</div>";
+
+    if (sc.error) {
+      html += '<div class="notice bad">' + esc(sc.error) + "</div>";
+    }
+    if (schoolMsg && Date.now() - schoolMsg.at < 20000) {
+      html += '<div class="notice ' + (schoolMsg.ok ? "ok" : "warn") + '">' + esc(schoolMsg.text) + "</div>";
+    }
+    setHtml($("school"), html);
+  }
+
+  function openSchoolEdit() {
+    var sc = st ? (st.school || {}) : {};
+    var custom = sc.base && sc.base !== sc.origin ? sc.base : "";
+    schoolEditing = true;
+    var html = '<div class="card-head"><h2 class="card-title">修改学校接口地址</h2></div>' +
+      '<div class="inline-form">' +
+        '<div class="form-row">' +
+          '<div class="form-label"><span>反向代理地址</span>' +
+            (custom ? '<button class="text-btn" id="schoolClear" type="button">恢复直连学校</button>' : "") +
+          "</div>" +
+          '<input class="input-box" id="schoolBase" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/cqpue-proxy">' +
+          '<div class="form-hint">反代到 ' + esc(sc.origin || "https://i.cqpue.edu.cn") + ' 的前缀地址；留空保存则直连学校官网。</div>' +
+        "</div>" +
+        '<div class="edit-foot">' +
+          '<span class="btn-group">' +
+            '<button class="btn-sm primary" id="schoolSave" type="button">保存并探测</button>' +
+            '<button class="btn-sm ghost" id="schoolCancel" type="button">取消</button>' +
+          "</span>" +
+          '<span class="err-text" id="schoolErr"></span>' +
+        "</div>" +
+      "</div>";
+    setHtml($("school"), html);
+    var input = $("schoolBase");
+    input.value = custom;
+    input.focus();
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); saveSchool(); }
+      if (e.key === "Escape") cancelSchool();
+    });
+  }
+
+  function cancelSchool() {
+    schoolEditing = false;
+    if (st) renderSchool();
+  }
+
+  function saveSchool() {
+    var btn = $("schoolSave");
+    if (!btn || btn.disabled) return;
     btn.disabled = true;
-    btn.innerHTML = '<span class="spin"></span>换成新版';
-    post("promote", {}, function (r) {
-      promoteErr = r.ok ? "" : (r.error || "没成功，再试一次");
-      delete btn.dataset.armed;
+    setHtml(btn, '<span class="spin"></span><span>保存并探测…</span>');
+    $("schoolErr").textContent = "";
+    post("school", { base: $("schoolBase").value.trim() }, function (r) {
+      if (!r.ok) {
+        btn.disabled = false;
+        btn.textContent = "保存并探测";
+        $("schoolErr").textContent = r.error || "保存失败，请重试";
+        return;
+      }
+      schoolEditing = false;
+      schoolMsg = r.version
+        ? { ok: true, text: "已保存，探测到学校最新版本 " + r.version, at: Date.now() }
+        : { ok: false, text: "地址已保存，但暂时未探测到版本：" + (r.error || "未知原因"), at: Date.now() };
       load();
     });
   }
 
-  // 管理页的 POST：发 JSON；登录过期了就回到登录框
+  // ---- 管理员账号管理 ----
+  function renderAccount() {
+    if (accountEditing) return;
+    var html = '<div class="card-head">' +
+      '<h2 class="card-title">管理员账号</h2>' +
+      '<div class="btn-group">' +
+        '<button class="btn-sm subtle" id="editUser" type="button">改用户名</button>' +
+        '<button class="btn-sm subtle" id="editPass" type="button">改密码</button>' +
+      "</div>" +
+    "</div>" +
+    '<div class="kv-list">' +
+      kv("当前账号", esc(st.admin_user || "—")) +
+    "</div>";
+    if (accountMsg && Date.now() - accountMsg.at < 20000) {
+      html += '<div class="notice ok">' + esc(accountMsg.text) + "</div>";
+    }
+    setHtml($("account"), html);
+  }
+
+  function openAccountEdit(kind) {
+    accountEditing = kind;
+    accountMsg = null;
+    var isUser = kind === "user";
+    var html = '<div class="card-head"><h2 class="card-title">' + (isUser ? "修改用户名" : "修改管理员密码") + "</h2></div>" +
+      '<div class="inline-form">';
+    if (isUser) {
+      html += '<div class="form-row">' +
+        '<div class="form-label"><span>新用户名</span></div>' +
+        '<input class="input-box sans" id="accUser" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="不含空格，最多 32 位">' +
+      "</div>";
+    } else {
+      html += '<div class="form-row">' +
+        '<div class="form-label"><span>当前旧密码</span></div>' +
+        '<input class="input-box sans" id="accOld" type="password" autocomplete="current-password" placeholder="输入旧密码验证身份">' +
+      "</div>" +
+      '<div class="form-row">' +
+        '<div class="form-label"><span>新密码</span><button class="text-btn" type="button" id="accTogglePw">显示密码</button></div>' +
+        '<input class="input-box sans" id="accNew" type="password" autocomplete="new-password" placeholder="至少 8 位">' +
+      "</div>" +
+      '<div class="form-row">' +
+        '<div class="form-label"><span>确认新密码</span></div>' +
+        '<input class="input-box sans" id="accNew2" type="password" autocomplete="new-password" placeholder="再次输入新密码">' +
+      "</div>";
+    }
+    html += '<div class="form-hint">修改后其他浏览器上的登录状态会自动失效，当前浏览器保持登录。</div>' +
+      '<div class="edit-foot">' +
+        '<span class="btn-group">' +
+          '<button class="btn-sm primary" id="accSave" type="button">保存</button>' +
+          '<button class="btn-sm ghost" id="accCancel" type="button">取消</button>' +
+        "</span>" +
+        '<span class="err-text" id="accErr"></span>' +
+      "</div></div>";
+    setHtml($("account"), html);
+    if (isUser) $("accUser").value = (st && st.admin_user) || "";
+    $(isUser ? "accUser" : "accOld").focus();
+    $("account").querySelectorAll("input").forEach(function (el) {
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); saveAccount(); }
+        if (e.key === "Escape") cancelAccount();
+      });
+    });
+  }
+
+  function cancelAccount() {
+    accountEditing = "";
+    if (st) renderAccount();
+  }
+
+  function saveAccount() {
+    var btn = $("accSave"), err = $("accErr"), kind = accountEditing;
+    if (!btn || btn.disabled) return;
+    err.textContent = "";
+    var body = {};
+    if (kind === "user") {
+      body.user = $("accUser").value.trim();
+      if (!body.user) { err.textContent = "用户名不能为空"; return; }
+      if (/\s/.test(body.user) || body.user.length > 32) { err.textContent = "不能含空格，最多 32 位"; return; }
+    } else {
+      body.old_password = $("accOld").value;
+      body.password = $("accNew").value;
+      if (!body.old_password) { err.textContent = "请输入当前旧密码"; return; }
+      if (body.password.length < 8) { err.textContent = "新密码至少 8 位"; return; }
+      if (body.password !== $("accNew2").value) { err.textContent = "两次输入的新密码不一致"; return; }
+    }
+    btn.disabled = true;
+    setHtml(btn, '<span class="spin"></span><span>保存中…</span>');
+    post("account", body, function (r) {
+      if (!r.ok) {
+        btn.disabled = false;
+        btn.textContent = "保存";
+        err.textContent = r.error || "修改失败，请重试";
+        return;
+      }
+      accountEditing = "";
+      accountMsg = {
+        text: kind === "user" ? "用户名已改为 " + r.user : "密码已更新，其他设备需重新登录",
+        at: Date.now()
+      };
+      load();
+    });
+  }
+
+  // ---- 新版底包提升操作 ----
+  function armPromote() {
+    promoteArmed = true;
+    promoteErr = "";
+    clearTimeout(promoteTimer);
+    promoteTimer = setTimeout(function () {
+      if (promoteArmed && !promoteBusy) {
+        promoteArmed = false;
+        if (st) renderNextBase();
+      }
+    }, 6000);
+    if (st) renderNextBase();
+  }
+
+  function cancelPromote() {
+    promoteArmed = false;
+    clearTimeout(promoteTimer);
+    if (st) renderNextBase();
+  }
+
+  function confirmPromote() {
+    if (promoteBusy) return;
+    promoteBusy = true;
+    clearTimeout(promoteTimer);
+    if (st) renderNextBase();
+    post("promote", {}, function (r) {
+      promoteBusy = false;
+      promoteArmed = false;
+      promoteErr = r.ok ? "" : (r.error || "切换失败，请再试一次");
+      load();
+    });
+  }
+
+  // ---- 内置打包日志查看器 ----
+  function collectLogs() {
+    var list = (st && st.logs ? st.logs.slice() : []);
+    if (st && st.channels) {
+      st.channels.forEach(function (c) {
+        if (c.log && list.indexOf(c.log) < 0) list.unshift(c.log);
+      });
+    }
+    return list;
+  }
+
+  function fmtLogLabel(name) {
+    var m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(stable|test)\.log$/.exec(name);
+    if (!m) return name;
+    return m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + ":" + m[6] + " · " + (m[7] === "test" ? "测试版" : "正式版");
+  }
+
+  function formatLogHtml(text) {
+    return String(text || "").split("\n").map(function (line) {
+      var s = esc(line);
+      var t = line.trim();
+      if (t.indexOf("✓") === 0) return '<span class="log-line-ok">' + s + "</span>";
+      if (t.indexOf("✗") === 0 || /失败|Error:|Exception|Traceback|fatal:/i.test(t)) return '<span class="log-line-bad">' + s + "</span>";
+      if (/^(\[\d+\/\d+\]|==)/.test(t)) return '<span class="log-line-sec">' + s + "</span>";
+      return s;
+    }).join("\n");
+  }
+
+  function openLogModal(file) {
+    var logs = collectLogs();
+    if (!file) file = logs[0] || "";
+    if (!file) return;
+    if (logs.indexOf(file) < 0) logs.unshift(file);
+    currentLog = file;
+
+    var sel = $("logSelect");
+    sel.innerHTML = logs.map(function (n) {
+      return '<option value="' + esc(n) + '"' + (n === file ? " selected" : "") + ">" + esc(fmtLogLabel(n)) + "</option>";
+    }).join("");
+    $("logModal").hidden = false;
+    document.body.style.overflow = "hidden";
+    fetchLog(file);
+  }
+
+  function closeLogModal() {
+    $("logModal").hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  function fetchLog(file) {
+    currentLog = file;
+    rawLogText = "";
+    $("logRaw").href = "logs/" + encodeURIComponent(file);
+    var body = $("logBody");
+    body.textContent = "正在读取日志…";
+    var x = new XMLHttpRequest();
+    x.open("GET", "logs/" + encodeURIComponent(file) + "?t=" + Date.now());
+    x.timeout = 15000;
+    x.onload = function () {
+      if (x.status === 401) {
+        closeLogModal();
+        var r = {};
+        try { r = JSON.parse(x.responseText); } catch (e) {}
+        showLogin(r);
+        return;
+      }
+      rawLogText = x.status === 200 ? (x.responseText || "（日志为空）") : (x.responseText || "读取日志失败（HTTP " + x.status + "）");
+      body.innerHTML = formatLogHtml(rawLogText);
+      body.scrollTop = body.scrollHeight;
+    };
+    x.onerror = x.ontimeout = function () {
+      body.textContent = "连不上服务器，读取日志失败";
+    };
+    x.send();
+  }
+
+  // ---- 统一请求与渲染 ----
   function post(path, body, done) {
     var x = new XMLHttpRequest();
     x.open("POST", path);
@@ -266,188 +1537,69 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     x.send(JSON.stringify(body));
   }
 
-  // ---- 学校接口地址 ----
-  var schoolEditing = false;
-  var schoolMsg = null;  // 刚保存完的结果 {ok, text, at}
-
-  function renderSchool() {
-    if (schoolEditing) return;  // 正在改，别重画把输入框弄没了
-    var sc = st.school || {};
-    var direct = !sc.base || sc.base === sc.origin;
-    var html = row("地址", esc(sc.base || "") + (direct ? ' <span class="k">· 直连学校</span>' : ""), "mono");
-    if (sc.ts) html += row("上次问学校", ago(sc.ts) + " · " + (sc.error ? '<span class="warn">没问到</span>' : "问到 " + esc(st.school_version || "")));
-    if (sc.error) html += '<div class="line bad">' + esc(sc.error) + "</div>";
-    if (schoolMsg && Date.now() - schoolMsg.at < 20000) html += '<div class="line ' + (schoolMsg.ok ? "ok" : "bad") + '">' + esc(schoolMsg.text) + "</div>";
-    html += '<div class="acts"><button class="link" id="schoolEdit" type="button">修改</button></div>';
-    $("school").innerHTML = html;
-    $("schoolEdit").addEventListener("click", editSchool);
-  }
-
-  function editSchool() {
-    var sc = st.school || {};
-    schoolEditing = true;
-    $("school").innerHTML =
-      '<div class="edit"><input id="schoolBase" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/cqpue-proxy"></div>' +
-      '<div class="hint">反向代理到 ' + esc(sc.origin || "") + " 的地址，空着就直连学校</div>" +
-      '<div class="acts"><span class="btns"><button class="btn" id="schoolSave" type="button">保存</button><button class="ghost" id="schoolCancel" type="button">取消</button></span><span class="err" id="schoolErr"></span></div>';
-    var input = $("schoolBase");
-    input.value = sc.base && sc.base !== sc.origin ? sc.base : "";
-    input.focus();
-    input.addEventListener("keydown", function (e) { if (e.key === "Enter") saveSchool(); if (e.key === "Escape") cancelSchool(); });
-    $("schoolSave").addEventListener("click", saveSchool);
-    $("schoolCancel").addEventListener("click", cancelSchool);
-  }
-
-  function cancelSchool() {
-    schoolEditing = false;
-    renderSchool();
-  }
-
-  function saveSchool() {
-    var btn = $("schoolSave");
-    if (btn.disabled) return;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spin"></span>保存并问学校';
-    $("schoolErr").textContent = "";
-    post("school", { base: $("schoolBase").value.trim() }, function (r) {
-      if (!r.ok) {
-        btn.disabled = false;
-        btn.textContent = "保存";
-        $("schoolErr").textContent = r.error || "没保存上，再试一次";
-        return;
-      }
-      schoolEditing = false;
-      schoolMsg = r.version ? { ok: true, text: "保存了，问到学校最新的是 " + r.version, at: Date.now() }
-                            : { ok: false, text: "保存了，但没问到学校：" + (r.error || "不知道为什么"), at: Date.now() };
-      load();
-    });
-  }
-
   function render() {
     renderStatus();
+    renderNextBase();
     renderChannels();
-    renderSchool();
     renderServer();
+    renderSchool();
     renderAccount();
   }
 
-  // ---- 账号：改用户名（直接改）、改密码（要输对旧密码）----
-  var accountEditing = "";  // "" / "user" / "password"
-  var accountMsg = null;
-
-  function renderAccount() {
-    if (accountEditing) return;
-    var html = row("用户名", esc(st.admin_user || ""));
-    if (accountMsg && Date.now() - accountMsg.at < 20000) html += '<div class="line ok">' + esc(accountMsg.text) + "</div>";
-    html += '<div class="acts"><span class="btns"><button class="link" id="editUser" type="button">改用户名</button>' +
-      '<button class="link" id="editPass" type="button">改密码</button></span></div>';
-    $("account").innerHTML = html;
-    $("editUser").addEventListener("click", function () { editAccount("user"); });
-    $("editPass").addEventListener("click", function () { editAccount("password"); });
-  }
-
-  function field(label, id, type, auto, hint) {
-    return '<label class="row"><span class="k">' + label + '</span><input id="' + id + '" type="' + type + '" autocomplete="' + auto +
-      '" autocapitalize="off" autocorrect="off" spellcheck="false"' + (hint ? ' placeholder="' + hint + '"' : "") + "></label>";
-  }
-
-  function editAccount(kind) {
-    accountEditing = kind;
-    accountMsg = null;
-    var html = kind === "user"
-      ? field("新用户名", "accUser", "text", "username")
-      : field("旧密码", "accOld", "password", "current-password") + field("新密码", "accNew", "password", "new-password", "至少 8 位") +
-        field("再输一次", "accNew2", "password", "new-password");
-    html += '<div class="acts"><span class="btns"><button class="btn" id="accSave" type="button">保存</button>' +
-      '<button class="ghost" id="accCancel" type="button">取消</button></span><span class="err" id="accErr"></span></div>';
-    $("account").innerHTML = html;
-    if (kind === "user") $("accUser").value = st.admin_user || "";
-    $(kind === "user" ? "accUser" : "accOld").focus();
-    $("account").querySelectorAll("input").forEach(function (el) {
-      el.addEventListener("keydown", function (e) { if (e.key === "Enter") saveAccount(); if (e.key === "Escape") cancelAccount(); });
-    });
-    $("accSave").addEventListener("click", saveAccount);
-    $("accCancel").addEventListener("click", cancelAccount);
-  }
-
-  function cancelAccount() {
-    accountEditing = "";
-    renderAccount();
-  }
-
-  function saveAccount() {
-    var btn = $("accSave"), err = $("accErr"), kind = accountEditing;
-    if (btn.disabled) return;
-    err.textContent = "";
-    var body = {};
-    if (kind === "user") {
-      body.user = $("accUser").value.trim();
-      if (!body.user) { err.textContent = "用户名不能空着"; return; }
-    } else {
-      body.old_password = $("accOld").value;
-      body.password = $("accNew").value;
-      if (!body.old_password) { err.textContent = "要输旧密码"; return; }
-      if (body.password.length < 8) { err.textContent = "新密码至少 8 位"; return; }
-      if (body.password !== $("accNew2").value) { err.textContent = "两次输的新密码不一样"; return; }
-    }
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spin"></span>保存';
-    post("account", body, function (r) {
-      if (!r.ok) {
-        btn.disabled = false;
-        btn.textContent = "保存";
-        err.textContent = r.error || "没改成，再试一次";
-        return;
-      }
-      accountEditing = "";
-      accountMsg = { text: kind === "user" ? "用户名改成了 " + r.user : "密码改好了，别的地方登录的要重新登录", at: Date.now() };
-      load();
-    });
-  }
-
-  // ---- 登录 ----
-  // 刚登录（或刚设置完账号）：要是管理页还是说没登录，就是浏览器没存下登录状态，明说出来，别一声不响回到登录框
+  // ---- 登录与初始化流程 ----
   var justLoggedIn = location.hash === "#new";
   if (justLoggedIn && history.replaceState) history.replaceState(null, "", location.pathname + location.search);
-  var COOKIE_LOST = "登录成功了，但浏览器没存下登录状态。看看是不是关了 Cookie、开了无痕模式，或者换个浏览器试试";
+  var COOKIE_LOST = "登录成功了，但浏览器没存下登录状态。请检查是否关闭了 Cookie、处于受限无痕窗口，或换个浏览器再试。";
+
   function show(id) {
     ["boot", "login", "panel"].forEach(function (k) { $(k).hidden = k !== id; });
   }
 
-  // 登录框；还没有管理员账号就变成「设置管理员账号」（多一个「再输一次」）；admin.json 坏了就只写原因
   var setupMode = false;
   function showLogin(r) {
     r = r || {};
     clearTimeout(timer);
     st = null;
+    closeLogModal();
     show("login");
     setupMode = !!r.setup;
     $("loginOff").hidden = !r.broken;
-    $("loginOffText").textContent = r.broken || "";
+    $("loginOff").textContent = r.broken || "";
     $("loginForm").hidden = !!r.broken;
     $("loginTitle").textContent = setupMode ? "设置管理员账号" : "管理登录";
+    $("loginSub").textContent = setupMode ? "首次打开，请先创建管理员账号（仅可设置一次）" : "登录后查看打包状态、测试版与服务器设置";
     $("pass2Row").hidden = !setupMode;
     $("pass").autocomplete = setupMode ? "new-password" : "current-password";
-    $("pass").placeholder = setupMode ? "至少 8 位" : "";
-    $("loginBtn").textContent = setupMode ? "保存" : "登录";
+    $("pass").placeholder = setupMode ? "至少 8 位" : "输入密码";
+    $("loginBtn").textContent = setupMode ? "保存并进入管理页" : "登录";
+    $("loginErr").hidden = true;
+    $("loginErr").textContent = "";
     if (!r.broken) setTimeout(function () { ($("user").value ? $("pass") : $("user")).focus(); }, 0);
+  }
+
+  function showLoginErr(msg) {
+    var el = $("loginErr");
+    el.textContent = msg || "";
+    el.hidden = !msg;
   }
 
   $("loginForm").addEventListener("submit", function (e) {
     e.preventDefault();
-    var btn = $("loginBtn"), label = setupMode ? "保存" : "登录";
+    var btn = $("loginBtn"), label = setupMode ? "保存并进入管理页" : "登录";
     if (btn.disabled) return;
-    $("loginErr").textContent = "";
-    if (setupMode && $("pass").value.length < 8) { $("loginErr").textContent = "密码至少 8 位"; return; }
-    if (setupMode && $("pass").value !== $("pass2").value) { $("loginErr").textContent = "两次输的密码不一样"; return; }
+    showLoginErr("");
+    var u = $("user").value.trim();
+    if (setupMode && (!u || /\s/.test(u) || u.length > 32)) { showLoginErr("用户名不能为空或包含空格，最多 32 位"); return; }
+    if (setupMode && $("pass").value.length < 8) { showLoginErr("密码至少 8 位"); return; }
+    if (setupMode && $("pass").value !== $("pass2").value) { showLoginErr("两次输入的密码不一致"); return; }
     btn.disabled = true;
-    btn.innerHTML = '<span class="spin"></span>' + label;
-    post(setupMode ? "setup" : "login", { user: $("user").value.trim(), password: $("pass").value }, function (r) {
+    setHtml(btn, '<span class="spin"></span><span>' + esc(label) + "</span>");
+    post(setupMode ? "setup" : "login", { user: u, password: $("pass").value }, function (r) {
       btn.disabled = false;
       btn.textContent = label;
       if (!r.ok) {
-        $("loginErr").textContent = r.error || "没成功，再试一次";
-        if (r.status === 409) load();  // 已经设置过了 / 还没设置：按服务器说的重新显示
+        showLoginErr(r.error || "操作失败，请再试一次");
+        if (r.status === 409) load();
         return;
       }
       $("pass").value = $("pass2").value = "";
@@ -460,6 +1612,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     post("logout", {}, function () { showLogin({}); });
   });
 
+  // ---- 轮询与本地秒级刷新 ----
   function schedule() {
     clearTimeout(timer);
     var busy = (st && st.phase) || checking;
@@ -475,7 +1628,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
         var r = {};
         try { r = JSON.parse(x.responseText); } catch (e) {}
         showLogin(r);
-        if (justLoggedIn && !r.setup && !r.broken) $("loginErr").textContent = COOKIE_LOST;
+        if (justLoggedIn && !r.setup && !r.broken) showLoginErr(COOKIE_LOST);
         justLoggedIn = false;
         return;
       }
@@ -483,10 +1636,10 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
         if (x.status !== 200) throw new Error(x.status);
         st = JSON.parse(x.responseText);
         justLoggedIn = false;
+        isOffline = false;
         show("panel");
         skew = st.now - Date.now() / 1000;
         failures = 0;
-        // 这次「马上检查」已经做完
         if (checking && !st.phase && st.last_check_ts >= checkFrom) { checking = false; doneAt = Date.now(); }
         if (checking && nowS() - checkFrom > 600) checking = false;
         render();
@@ -500,24 +1653,104 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   function offline() {
     failures++;
     if (failures < 2 && st) return;
+    isOffline = true;
     show("panel");
     $("dot").className = "dot bad";
-    $("phase").textContent = "连不上更新服务器";
-    $("result").className = "result";
-    $("result").textContent = "页面会自己重试";
+    setHtml($("phase"), "连不上更新服务器");
+    setHtml($("timing"), "网络恢复后页面会自动重连");
+    $("result").hidden = true;
   }
 
   $("check").addEventListener("click", function () {
     if (checking || (st && st.phase)) return;
     checking = true;
+    isOffline = false;
     clickedAt = Date.now();
     checkFrom = nowS() - 1;
     if (st) renderStatus();
-    post("check", {}, function () { load(); setTimeout(function () { if (st) renderStatus(); }, 850); });
+    post("check", {}, function () {
+      load();
+      setTimeout(function () { if (st) renderStatus(); }, 850);
+    });
   });
 
-  // 切回这个页面时马上刷新
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && !$("panel").hidden) load(); });
+  // ---- 事件委托 ----
+  document.addEventListener("click", function (e) {
+    var eye = e.target.closest("[data-eye]");
+    if (eye) {
+      var inp = $(eye.getAttribute("data-eye"));
+      if (inp) {
+        inp.type = inp.type === "password" ? "text" : "password";
+        if (inp.id === "pass" && $("pass2")) $("pass2").type = inp.type;
+      }
+      return;
+    }
+
+    var logLink = e.target.closest("[data-log]");
+    if (logLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+      e.preventDefault();
+      openLogModal(logLink.getAttribute("data-log"));
+      return;
+    }
+
+    var t = e.target.closest("button");
+    if (!t) {
+      if (e.target === $("logModal")) closeLogModal();
+      return;
+    }
+    switch (t.id) {
+      case "logsBtn": openLogModal(""); break;
+      case "promote": armPromote(); break;
+      case "promoteCancel": cancelPromote(); break;
+      case "promoteConfirm": confirmPromote(); break;
+      case "schoolEdit": openSchoolEdit(); break;
+      case "schoolCancel": cancelSchool(); break;
+      case "schoolSave": saveSchool(); break;
+      case "schoolClear":
+        if ($("schoolBase")) { $("schoolBase").value = ""; $("schoolBase").focus(); }
+        break;
+      case "editUser": openAccountEdit("user"); break;
+      case "editPass": openAccountEdit("password"); break;
+      case "accCancel": cancelAccount(); break;
+      case "accSave": saveAccount(); break;
+      case "accTogglePw":
+        if ($("accNew")) {
+          var showPw = $("accNew").type === "password";
+          $("accNew").type = $("accNew2").type = $("accOld").type = showPw ? "text" : "password";
+          t.textContent = showPw ? "隐藏密码" : "显示密码";
+        }
+        break;
+      case "logClose": closeLogModal(); break;
+      case "logReload": if (currentLog) fetchLog(currentLog); break;
+      case "logCopy":
+        if (rawLogText && navigator.clipboard) {
+          navigator.clipboard.writeText(rawLogText).then(function () {
+            t.textContent = "已复制";
+            setTimeout(function () { t.textContent = "复制"; }, 1400);
+          });
+        }
+        break;
+    }
+  });
+
+  $("logSelect").addEventListener("change", function () {
+    if (this.value) fetchLog(this.value);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !$("logModal").hidden) closeLogModal();
+  });
+
+  tickTimer = setInterval(function () {
+    if (st && !$("panel").hidden && !document.hidden && !isOffline) {
+      renderStatus();
+    }
+  }, 1000);
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && !$("panel").hidden) load();
+  });
+
   load();
 })();
 </script>
