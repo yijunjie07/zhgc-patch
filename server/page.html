@@ -48,13 +48,12 @@ a{color:var(--blue);text-decoration:none}
   <form class="setup" id="setup" hidden>
     <h2>第一次使用：先设置管理员账号</h2>
     <div class="group">
-      <label class="row"><span class="k">账号</span><input id="su" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+      <label class="row"><span class="k">用户名</span><input id="su" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
       <label class="row"><span class="k">密码</span><input id="sp" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位" required></label>
       <label class="row"><span class="k">再输一次</span><input id="sp2" type="password" autocomplete="new-password" required></label>
       <div class="acts"><button class="btn" id="setupBtn" type="submit">保存，进管理页</button></div>
     </div>
     <p class="note bad" id="setupErr" hidden></p>
-    <p class="note">管理页能看打包状态、发版本、改学校接口地址。设置好以后从页面最下面的「管理员登录」进。忘了密码：删掉服务器上的 data/admin.json，再打开这个页面重新设置。</p>
   </form>
   <div class="group" id="app"><div class="empty"><span class="spin"></span>正在加载…</div></div>
   <h2>怎么装</h2>
@@ -64,7 +63,7 @@ a{color:var(--blue);text-decoration:none}
     <li>安装时手机提示不能安装未知应用的话，按提示允许浏览器安装。</li>
     <li>以后在 App 里「我的 → 关于 → 检查更新」就能更新，不用再来这里。</li>
   </ol>
-  <p class="foot"><a href="admin/">管理员登录</a></p>
+  <p class="foot"><a href="admin/">管理页面</a></p>
 </main>
 <script>
 (function () {

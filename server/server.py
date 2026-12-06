@@ -10,7 +10,7 @@
      patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
      （首页）+ info.json                  普通用户的下载页：只有正式版的下载（第一次装用手机浏览器打开）
      admin/                              管理页（第一次打开网页时设置管理员账号，以后登录）：状态、测试版、打包日志、
-                                         马上检查、用新版发正式版、学校接口地址；admin/ 下面别的地址都要先登录
+                                         马上检查、用新版发正式版、学校接口地址、改用户名和密码；admin/ 下面别的地址都要先登录
 学校接口地址可以换成另一台服务器上反向代理到学校的地址（SCHOOL_API_BASE，或者在管理页里改）：学校只认某些 IP 的时候用。
 
 /data 里放：
@@ -749,6 +749,7 @@ def status_view():
         "next_base": next_view(),
         "school": {"base": school_base(), "origin": SCHOOL_ORIGIN, "error": state.get("school_error", ""),
                    "ts": state.get("school_ts", 0)},
+        "admin_user": (load_account()[0] or {}).get("user", ""),
     }
 
 
@@ -779,19 +780,31 @@ def hash_password(password, salt, iters):
     return hashlib.pbkdf2_hmac("sha256", str(password).encode(), bytes.fromhex(salt), int(iters)).hex()
 
 
+def bad_user(user):
+    if not user or len(user) > 32 or any(c.isspace() for c in user):
+        return "用户名不能空着、不能有空格，最多 32 个字"
+    return ""
+
+
+def bad_password(password):
+    return "" if 8 <= len(password) <= 200 else "密码至少 8 位"
+
+
+def new_hash(password):
+    salt = os.urandom(16).hex()
+    return {"salt": salt, "iter": PBKDF2_ITER, "hash": hash_password(password, salt, PBKDF2_ITER)}
+
+
 def setup_account(user, password):
     """第一次设置管理员账号：返回 (HTTP 状态码, 错误)。已经有账号就不让设置（要重来只能删掉 data/admin.json）。"""
     user, password = str(user).strip(), str(password)
     acct, broken = load_account()
     if acct or broken:
         return 409, broken or "已经设置过管理员账号了，直接登录"
-    if not user or len(user) > 32 or any(c.isspace() for c in user):
-        return 400, "账号不能空着、不能有空格，最多 32 个字"
-    if not 8 <= len(password) <= 200:
-        return 400, "密码至少 8 位"
-    salt = os.urandom(16).hex()
-    data = json.dumps({"user": user, "salt": salt, "iter": PBKDF2_ITER, "hash": hash_password(password, salt, PBKDF2_ITER),
-                       "created": now()}, ensure_ascii=False)
+    why = bad_user(user) or bad_password(password)
+    if why:
+        return 400, why
+    data = json.dumps(dict(user=user, created=now(), **new_hash(password)), ensure_ascii=False)
     tmp = f"{ACCOUNT_FILE}.{os.getpid()}-{threading.get_ident()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -843,31 +856,81 @@ def token_ok(token, acct):
     return hmac.compare_digest(sig, hmac.new(session_key(acct), exp.encode(), hashlib.sha256).hexdigest())
 
 
-def login_check(ip, user, password):
-    """登录：返回 (HTTP 状态码, 错误)，(200, "") 就是登录成功。"""
-    acct, broken = load_account()
-    if not acct:
-        return 409, broken or "还没设置管理员账号"
+def too_many_fails(ip):
+    """同一个 IP 输错太多次：返回提示（空 = 还能试）。登录、改账号时输旧密码共用这个次数。"""
     t = time.time()
     f = login_fails.get(ip)
     if f and t - f[1] >= LOGIN_WINDOW:
         login_fails.pop(ip, None)
-        f = None
+        return ""
     if f and f[0] >= LOGIN_MAX:
-        return 429, f"输错太多次了，{max(1, round((LOGIN_WINDOW - (t - f[1])) / 60))} 分钟后再试"
-    ok_user = hmac.compare_digest(str(user).strip().encode(), acct["user"].encode())
-    ok_pass = hmac.compare_digest(hash_password(password, acct["salt"], acct.get("iter", PBKDF2_ITER)), acct["hash"])
-    if ok_user and ok_pass:
-        login_fails.pop(ip, None)
-        return 200, ""
+        return f"输错太多次了，{max(1, round((LOGIN_WINDOW - (t - f[1])) / 60))} 分钟后再试"
+    return ""
+
+
+def note_fail(ip):
+    f = login_fails.get(ip)
     if f:
         f[0] += 1
     else:
         if len(login_fails) > 1000:
             login_fails.clear()
-        login_fails[ip] = [1, t]
+        login_fails[ip] = [1, time.time()]
+
+
+def password_ok(acct, password):
+    return hmac.compare_digest(hash_password(password, acct["salt"], acct.get("iter", PBKDF2_ITER)), acct["hash"])
+
+
+def login_check(ip, user, password):
+    """登录：返回 (HTTP 状态码, 错误)，(200, "") 就是登录成功。"""
+    acct, broken = load_account()
+    if not acct:
+        return 409, broken or "还没设置管理员账号"
+    why = too_many_fails(ip)
+    if why:
+        return 429, why
+    ok_user = hmac.compare_digest(str(user).strip().encode(), acct["user"].encode())
+    if password_ok(acct, password) and ok_user:
+        login_fails.pop(ip, None)
+        return 200, ""
+    note_fail(ip)
     log(f"管理页登录失败：{ip}")
-    return 401, "账号或密码不对"
+    return 401, "用户名或密码不对"
+
+
+def change_account(ip, old_password, user, password):
+    """管理页里改用户名、密码：只要输对旧密码。返回 (HTTP 状态码, 错误)。改完以前的登录全部失效（调用的人另外发新 cookie）。"""
+    acct, broken = load_account()
+    if not acct:
+        return 409, broken or "还没设置管理员账号"
+    why = too_many_fails(ip)
+    if why:
+        return 429, why
+    if not password_ok(acct, str(old_password)):
+        note_fail(ip)
+        log(f"改管理员账号时旧密码不对：{ip}")
+        return 403, "旧密码不对"
+    login_fails.pop(ip, None)
+    user = str(user).strip() or acct["user"]
+    password = str(password)
+    why = bad_user(user) or (bad_password(password) if password else "")
+    if why:
+        return 400, why
+    if user == acct["user"] and not password:
+        return 400, "没有要改的"
+    new = dict(acct, user=user, changed=now())
+    if password:
+        new.update(new_hash(password))
+    with lock:
+        tmp = f"{ACCOUNT_FILE}.{os.getpid()}-{threading.get_ident()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(new, f, ensure_ascii=False)
+        os.replace(tmp, ACCOUNT_FILE)
+    log("管理员" + ("用户名改成 " + user if user != acct["user"] else "") + ("、" if user != acct["user"] and password else "")
+        + ("密码改了" if password else ""))
+    return 200, ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1003,6 +1066,14 @@ class Handler(BaseHTTPRequestHandler):
         if sub == "check":
             wake.set()
             return self.send_json(200, {"ok": True})
+        if sub == "account":
+            code, why = change_account(self.client_address[0], data.get("old_password", ""), data.get("user", ""),
+                                       data.get("password", ""))
+            if code != 200:
+                return self.send_json(code, {"error": why})
+            acct = load_account()[0]  # 改完旧 cookie 失效了：给自己发一个新的，别的地方的登录作废
+            return self.send_json(200, {"ok": True, "user": acct["user"]},
+                                  extra={"Set-Cookie": self.cookie(make_token(acct), SESSION_DAYS * 86400)})
         if sub == "promote":
             why = promote()
             return self.send_json(200 if not why else 409, {"ok": not why, "error": why})

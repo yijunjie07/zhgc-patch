@@ -54,6 +54,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
 .ok{color:var(--green)}
 .err{color:var(--red);font-size:13px}
 .login-acts{display:flex;align-items:center;gap:14px;margin:14px 2px 0}
+.login-group{margin-top:22px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -65,16 +66,15 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   <h1 id="loginTitle">管理登录</h1>
   <div class="group" id="loginOff" hidden><div class="line bad" id="loginOffText"></div></div>
   <form id="loginForm">
-    <h2 id="loginHint"></h2>
-    <div class="group">
-      <label class="row"><span class="k">账号</span><input id="user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+    <div class="group login-group">
+      <label class="row"><span class="k">用户名</span><input id="user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
       <label class="row"><span class="k">密码</span><input id="pass" name="password" type="password" autocomplete="current-password" required></label>
       <label class="row" id="pass2Row" hidden><span class="k">再输一次</span><input id="pass2" type="password" autocomplete="new-password"></label>
     </div>
     <div class="login-acts"><button class="btn" id="loginBtn" type="submit">登录</button><span class="err" id="loginErr"></span></div>
     <p class="foot">忘了密码：删掉服务器上的 data/admin.json，再打开这个页面重新设置。</p>
   </form>
-  <p class="foot"><a href="../">回下载页</a></p>
+  <p class="foot"><a href="../">下载页面</a></p>
 </main>
 <main id="panel" hidden>
   <header>
@@ -88,7 +88,9 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
   <div class="group" id="school"><div class="empty">…</div></div>
   <h2>服务器</h2>
   <div class="group" id="server"><div class="empty">…</div></div>
-  <p class="foot">App 里「我的 → 关于 → 检查更新」从这里取新版。普通用户用<a href="../">下载页</a>，只能下载正式版。 · <button class="link" id="logout" type="button">退出登录</button></p>
+  <h2>账号</h2>
+  <div class="group" id="account"><div class="empty">…</div></div>
+  <p class="foot"><a href="../">下载页面</a> · <button class="link" id="logout" type="button">退出登录</button></p>
 </main>
 <script>
 (function () {
@@ -287,7 +289,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     schoolEditing = true;
     $("school").innerHTML =
       '<div class="edit"><input id="schoolBase" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/cqpue-proxy"></div>' +
-      '<div class="hint">学校只认某些 IP 的时候，填另一台服务器上反向代理到 ' + esc(sc.origin || "") + " 的地址（nginx 配置见 server/README.md）。空着就直连学校。保存以后马上问一次学校。</div>" +
+      '<div class="hint">反向代理到 ' + esc(sc.origin || "") + " 的地址，空着就直连学校</div>" +
       '<div class="acts"><span class="btns"><button class="btn" id="schoolSave" type="button">保存</button><button class="ghost" id="schoolCancel" type="button">取消</button></span><span class="err" id="schoolErr"></span></div>';
     var input = $("schoolBase");
     input.value = sc.base && sc.base !== sc.origin ? sc.base : "";
@@ -327,6 +329,80 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     renderChannels();
     renderSchool();
     renderServer();
+    renderAccount();
+  }
+
+  // ---- 账号：改用户名、改密码（都只要输对旧密码）----
+  var accountEditing = "";  // "" / "user" / "password"
+  var accountMsg = null;
+
+  function renderAccount() {
+    if (accountEditing) return;
+    var html = row("用户名", esc(st.admin_user || ""));
+    if (accountMsg && Date.now() - accountMsg.at < 20000) html += '<div class="line ok">' + esc(accountMsg.text) + "</div>";
+    html += '<div class="acts"><span class="btns"><button class="link" id="editUser" type="button">改用户名</button>' +
+      '<button class="link" id="editPass" type="button">改密码</button></span></div>';
+    $("account").innerHTML = html;
+    $("editUser").addEventListener("click", function () { editAccount("user"); });
+    $("editPass").addEventListener("click", function () { editAccount("password"); });
+  }
+
+  function field(label, id, type, auto, hint) {
+    return '<label class="row"><span class="k">' + label + '</span><input id="' + id + '" type="' + type + '" autocomplete="' + auto +
+      '" autocapitalize="off" autocorrect="off" spellcheck="false"' + (hint ? ' placeholder="' + hint + '"' : "") + "></label>";
+  }
+
+  function editAccount(kind) {
+    accountEditing = kind;
+    accountMsg = null;
+    var html = kind === "user"
+      ? field("新用户名", "accUser", "text", "username") + field("旧密码", "accOld", "password", "current-password")
+      : field("旧密码", "accOld", "password", "current-password") + field("新密码", "accNew", "password", "new-password", "至少 8 位") +
+        field("再输一次", "accNew2", "password", "new-password");
+    html += '<div class="acts"><span class="btns"><button class="btn" id="accSave" type="button">保存</button>' +
+      '<button class="ghost" id="accCancel" type="button">取消</button></span><span class="err" id="accErr"></span></div>';
+    $("account").innerHTML = html;
+    if (kind === "user") $("accUser").value = st.admin_user || "";
+    $(kind === "user" ? "accUser" : "accOld").focus();
+    $("account").querySelectorAll("input").forEach(function (el) {
+      el.addEventListener("keydown", function (e) { if (e.key === "Enter") saveAccount(); if (e.key === "Escape") cancelAccount(); });
+    });
+    $("accSave").addEventListener("click", saveAccount);
+    $("accCancel").addEventListener("click", cancelAccount);
+  }
+
+  function cancelAccount() {
+    accountEditing = "";
+    renderAccount();
+  }
+
+  function saveAccount() {
+    var btn = $("accSave"), err = $("accErr"), kind = accountEditing;
+    if (btn.disabled) return;
+    err.textContent = "";
+    var body = { old_password: $("accOld").value };
+    if (kind === "user") {
+      body.user = $("accUser").value.trim();
+      if (!body.user) { err.textContent = "用户名不能空着"; return; }
+    } else {
+      body.password = $("accNew").value;
+      if (body.password.length < 8) { err.textContent = "新密码至少 8 位"; return; }
+      if (body.password !== $("accNew2").value) { err.textContent = "两次输的新密码不一样"; return; }
+    }
+    if (!body.old_password) { err.textContent = "要输旧密码"; return; }
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>保存';
+    post("account", body, function (r) {
+      if (!r.ok) {
+        btn.disabled = false;
+        btn.textContent = "保存";
+        err.textContent = r.error || "没改成，再试一次";
+        return;
+      }
+      accountEditing = "";
+      accountMsg = { text: kind === "user" ? "用户名改成了 " + r.user : "密码改好了，别的地方登录的要重新登录", at: Date.now() };
+      load();
+    });
   }
 
   // ---- 登录 ----
@@ -346,8 +422,6 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     $("loginOffText").textContent = r.broken || "";
     $("loginForm").hidden = !!r.broken;
     $("loginTitle").textContent = setupMode ? "设置管理员账号" : "管理登录";
-    $("loginHint").textContent = setupMode ? "第一次使用，先设置一个管理员账号（密码至少 8 位）" : "";
-    $("loginHint").hidden = !setupMode;
     $("pass2Row").hidden = !setupMode;
     $("pass").autocomplete = setupMode ? "new-password" : "current-password";
     $("pass").placeholder = setupMode ? "至少 8 位" : "";
@@ -422,7 +496,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     $("dot").className = "dot bad";
     $("phase").textContent = "连不上更新服务器";
     $("result").className = "result";
-    $("result").textContent = "页面会自己重试。服务器上可以看 docker compose ps / docker compose logs。";
+    $("result").textContent = "页面会自己重试";
   }
 
   $("check").addEventListener("click", function () {
