@@ -10,7 +10,7 @@
      patches/<旧版指纹前16位>-<编号>.zdelta 增量补丁：从旧版到这个版本（server/zdelta.py 生成，手机上 ZhgcDelta 还原）
      （首页）+ info.json                  普通用户的下载页：只有正式版的下载（第一次装用手机浏览器打开）
      admin/                              管理页（第一次打开网页时设置管理员账号，以后登录）：状态、测试版、打包日志、
-                                         马上检查、用新版发正式版、学校接口地址、改用户名和密码；admin/ 下面别的地址都要先登录
+                                         马上检查、用新版发正式版、学校接口地址、改用户名、改密码（要旧密码）；admin/ 下面别的地址都要先登录
 学校接口地址可以换成另一台服务器上反向代理到学校的地址（SCHOOL_API_BASE，或者在管理页里改）：学校只认某些 IP 的时候用。
 
 /data 里放：
@@ -899,20 +899,22 @@ def login_check(ip, user, password):
 
 
 def change_account(ip, old_password, user, password):
-    """管理页里改用户名、密码：只要输对旧密码。返回 (HTTP 状态码, 错误)。改完以前的登录全部失效（调用的人另外发新 cookie）。"""
+    """管理页里改用户名、密码（已经登录了）：改用户名直接改，改密码要输对旧密码。返回 (HTTP 状态码, 错误)。
+    改完以前的登录全部失效（调用的人另外发新 cookie）。"""
     acct, broken = load_account()
     if not acct:
         return 409, broken or "还没设置管理员账号"
-    why = too_many_fails(ip)
-    if why:
-        return 429, why
-    if not password_ok(acct, str(old_password)):
-        note_fail(ip)
-        log(f"改管理员账号时旧密码不对：{ip}")
-        return 403, "旧密码不对"
-    login_fails.pop(ip, None)
     user = str(user).strip() or acct["user"]
     password = str(password)
+    if password:
+        why = too_many_fails(ip)
+        if why:
+            return 429, why
+        if not password_ok(acct, str(old_password)):
+            note_fail(ip)
+            log(f"改管理员密码时旧密码不对：{ip}")
+            return 403, "旧密码不对"
+        login_fails.pop(ip, None)
     why = bad_user(user) or (bad_password(password) if password else "")
     if why:
         return 400, why

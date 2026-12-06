@@ -331,7 +331,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     renderAccount();
   }
 
-  // ---- 账号：改用户名、改密码（都只要输对旧密码）----
+  // ---- 账号：改用户名（直接改）、改密码（要输对旧密码）----
   var accountEditing = "";  // "" / "user" / "password"
   var accountMsg = null;
 
@@ -355,7 +355,7 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     accountEditing = kind;
     accountMsg = null;
     var html = kind === "user"
-      ? field("新用户名", "accUser", "text", "username") + field("旧密码", "accOld", "password", "current-password")
+      ? field("新用户名", "accUser", "text", "username")
       : field("旧密码", "accOld", "password", "current-password") + field("新密码", "accNew", "password", "new-password", "至少 8 位") +
         field("再输一次", "accNew2", "password", "new-password");
     html += '<div class="acts"><span class="btns"><button class="btn" id="accSave" type="button">保存</button>' +
@@ -379,16 +379,17 @@ button,.btn{font:inherit;border:0;border-radius:9px;cursor:pointer;display:inlin
     var btn = $("accSave"), err = $("accErr"), kind = accountEditing;
     if (btn.disabled) return;
     err.textContent = "";
-    var body = { old_password: $("accOld").value };
+    var body = {};
     if (kind === "user") {
       body.user = $("accUser").value.trim();
       if (!body.user) { err.textContent = "用户名不能空着"; return; }
     } else {
+      body.old_password = $("accOld").value;
       body.password = $("accNew").value;
+      if (!body.old_password) { err.textContent = "要输旧密码"; return; }
       if (body.password.length < 8) { err.textContent = "新密码至少 8 位"; return; }
       if (body.password !== $("accNew2").value) { err.textContent = "两次输的新密码不一样"; return; }
     }
-    if (!body.old_password) { err.textContent = "要输旧密码"; return; }
     btn.disabled = true;
     btn.innerHTML = '<span class="spin"></span>保存';
     post("account", body, function (r) {
