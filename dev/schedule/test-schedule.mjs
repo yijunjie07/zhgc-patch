@@ -97,10 +97,48 @@ try {
     const wk = sr.querySelector("#ykb-wk-txt").textContent;
     const sub = sr.querySelector("#ykb-sub-txt").textContent;
     const nowDisplay = sr.querySelector("#ykb-now-line") && sr.querySelector("#ykb-now-line").style.display;
-    return { wk, sub, scrollTop: sc.scrollTop, locks: window.__locks, nowDisplay };
+    const doneToday = sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card.done-today').length;
+    const secBands = sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-sec-band').length;
+    const stackedShadow = sr.querySelector('[data-slot="c_1_0"]').style.boxShadow;
+    return { wk, sub, scrollTop: sc.scrollTop, locks: window.__locks, nowDisplay, doneToday, secBands, stackedShadow };
   })()`);
   check("打开第14周并锁住外层滚动", initInfo.wk === "第14周" && initInfo.locks.includes(true), JSON.stringify(initInfo));
   check("下午 14:20 打开自动滚到下午/晚课视野且显示当前时间红线", initInfo.scrollTop > 100 && initInfo.nowDisplay === "block", JSON.stringify(initInfo));
+  check("顶栏显示今日下一节课预告、已下课卡片降调、叠课露彩边且有午间/下午/晚间分隔带",
+    initInfo.sub === "17:30 Python程序设计 · 信息楼机房1" && initInfo.doneToday === 1 && initInfo.secBands === 3 && initInfo.stackedShadow.length > 0,
+    JSON.stringify(initInfo));
+
+  // 测试「滑出一小段但停顿犹豫超过 100ms 再松手」：瞬时速度归零，不应误翻周
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 260, y: 420 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 210, y: 420 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 175, y: 420 }] });
+  await sleep(120);
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(250);
+  check("滑动未过半屏且手指停顿后再松手：速度归零自动回弹，不误翻周",
+    (await js(`${SR}.querySelector("#ykb-wk-txt").textContent`)) === "第14周");
+
+  // 点击顶部星期四（今）打开「单日大字课程流」，切日 & 点进课程详情查看同名课程其他时段
+  await js(`${SR}.querySelector('.ykb-days-pane[data-pane="0"] [data-day="4"]').click()`);
+  await sleep(120);
+  const daySheetTxt = await js(`${SR}.querySelector("#yhkj-kb-modal").innerText`);
+  check("点顶部日期打开「单日大字课程流」并标注已下课",
+    daySheetTxt.includes("今天 · 星期四") && daySheetTxt.includes("数据结构") && daySheetTxt.includes("已下课") && daySheetTxt.includes("Python程序设计"),
+    daySheetTxt);
+  await js(`${SR}.querySelector('[data-day-idx="0"]').click()`);
+  await sleep(120);
+  const sibTxt = await js(`${SR}.querySelector("#yhkj-kb-modal").innerText`);
+  check("从单日课程流点进详情自动聚合「同名课程其他时段」（周三理论课）且可返回",
+    sibTxt.includes("同课") && sibTxt.includes("周三 第1–2节") && sibTxt.includes("信息楼210"),
+    sibTxt);
+  await js(`${SR}.querySelector("#ykb-sh-back").click()`);
+  await sleep(100);
+  await js(`${SR}.querySelector("#ykb-day-next").click()`);
+  await sleep(100);
+  check("单日课程流支持返回并切换到后一天（星期五）",
+    (await js(`${SR}.querySelector("#yhkj-kb-modal").innerText`)).includes("星期五"));
+  await js(`${SR}.querySelector(".ykb-sh-grip").click()`);
+  await sleep(220);
 
   // 测试手指拖动中途 1:1 跟手位移（未松手时轨道已移动、侧边栏可见）
   const scrollElRef = await js(`(() => { window.__rootRef = ${SR}.querySelector("#ykb-grid-scroll"); return true; })()`);
@@ -220,6 +258,25 @@ try {
     };
   })()`);
   check("默认学期错误时自动切回 2026-2027 第1学期并正确展示第14周课程", autoRes.xnm === "2026" && autoRes.wk === "第14周" && autoRes.cards >= 7, JSON.stringify(autoRes));
+
+  // ---- 场景 3：本地缓存秒开（教务接口慢 3.5 秒未返回时，200ms 内已从本地缓存直接画出完整课表 + 上课中实时状态） ----
+  const savedPrefs = await js('localStorage.getItem("yhkj_kb_prefs_v4")');
+  await send("Page.navigate", {
+    url: `http://127.0.0.1:${PORT}/dev/schedule/mock.html?now=2026-12-03T10:40&keepcache=1&delay0=3500&prefs=${encodeURIComponent(savedPrefs || "")}`
+  });
+  await sleep(250);
+  const instantCache = await js(`(() => {
+    const sr = ${SR};
+    return {
+      cards: sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card:not(.off)').length,
+      nowOn: sr.querySelectorAll('.ykb-pane[data-pane="0"] .ykb-card.now-on').length,
+      sub: sr.querySelector("#ykb-sub-txt").textContent
+    };
+  })()`);
+  check("本地课程缓存秒开：教务慢 3.5s 未返回时已 0ms 渲染全部课程并高亮「上课中」卡片",
+    instantCache.cards >= 7 && instantCache.nowOn === 1 && instantCache.sub.includes("上课中 · 数据结构"),
+    JSON.stringify(instantCache));
+
   check("全程无页面 JS 异常", pageErrors.length === 0, pageErrors.join("; "));
 
   ws.close();

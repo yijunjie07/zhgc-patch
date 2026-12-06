@@ -7,6 +7,7 @@
   var MODAL_ID = "yhkj-kb-modal";
   var STORAGE_KEY = "yhkj_kb_prefs_v4";
   var OLD_STORAGE_KEY = "yhkj_kb_prefs_v3";
+  var CACHE_KEY = "yhkj_kb_cache_v1";
   var DAY_MS = 86400000;
 
   // 作息表：PERIOD_TIMES[第几节] = [上课, 下课]
@@ -18,13 +19,15 @@
     ["17:30", "18:15"], ["18:30", "19:15"], ["19:20", "20:05"]
   ];
   var PERIOD_COUNT = PERIOD_TIMES.length - 1;
-  // 这几节下面画分隔带，把上午(1-4) / 中午(5-6) / 下午(7-10) / 晚上(11-13) 分开
-  var SECTION_ENDS = { 4: true, 6: true, 10: true };
+  // 时段分隔带：上午(1-4) / 午间(5-6) / 下午(7-10) / 晚间(11-13)
+  var SECTION_BREAKS = { 4: "午间", 6: "下午", 10: "晚间" };
   var ROW_PX = 58;
+  var GAP_PX = 15;
   var AXIS_PX = 32;
   var PULL_TRIGGER = 48; // 阻尼后下拉超过这么多（px）松手就刷新
   var PULL_MAX = 92;
   var PULL_HOLD = 42;
+  var PAUSE_DECAY_MS = 85; // 手指停顿超过 85ms 后松手，瞬时速度归零，只看位移过半屏
   var EASE_OUT = "cubic-bezier(.22,1,.36,1)";
   var EASE_SHEET = "cubic-bezier(.32,.72,0,1)";
   var EASE_IN = "cubic-bezier(.32,0,.67,0)";
@@ -70,6 +73,8 @@
     showNonCurrent: false,
     courses: [],
     xhrCourses: null,
+    cachedCourses: null,
+    cache: { terms: {}, lastSem: "" },
     xhrJsonMeta: "",
     rqazcSample: "",
     rqazcInfo: "",
@@ -87,6 +92,7 @@
     scanTimer: null,
     lastHash: "",
     lastDay: "",
+    lastMinuteBucket: -1,
     lastDisplayCount: 0,
     appMsgLog: [],
     appDbgLog: [],
@@ -108,6 +114,7 @@
     ui: null,
     didAutoScroll: false,
     userScrolled: false,
+    programmaticScroll: false,
     lockApplied: false,
     slideAnim: null,
     sheetStack: [],
@@ -136,7 +143,7 @@
     } catch (e) {}
   }
 
-  // ---- 日期工具 ----
+  // ---- 日期与时间工具 ----
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
   }
@@ -182,6 +189,26 @@
     return d === 0 ? 7 : d;
   }
 
+  function toMin(hhmm) {
+    var p = String(hhmm).split(":");
+    return parseInt(p[0], 10) * 60 + parseInt(p[1], 10);
+  }
+
+  function nowMinutes() {
+    var d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  }
+
+  function courseStartMin(c) {
+    var t = PERIOD_TIMES[c.start];
+    return t ? toMin(t[0]) : 8 * 60;
+  }
+
+  function courseEndMin(c) {
+    var t = PERIOD_TIMES[c.end] || PERIOD_TIMES[c.start];
+    return t ? toMin(t[1]) : 21 * 60;
+  }
+
   function startFromWeek(dateObj, week) {
     return ymd(addDays(mondayOf(dateObj), -7 * (week - 1)));
   }
@@ -190,6 +217,22 @@
     var s = parseYmd(startYmd);
     if (!s) return null;
     return Math.floor(daysBetween(s, dateObj) / 7) + 1;
+  }
+
+  // 计算松手瞬时速度（px/ms）：若松手前手指已停顿超过 PAUSE_DECAY_MS，速度归零
+  function releaseVelocity(samples, axisIdx) {
+    if (!samples || samples.length < 2) return 0;
+    var nowT = mono();
+    var last = samples[samples.length - 1];
+    if (nowT - last[0] > PAUSE_DECAY_MS) return 0;
+    var base = samples[0];
+    for (var i = samples.length - 2; i >= 0; i--) {
+      var dt = last[0] - samples[i][0];
+      base = samples[i];
+      if (dt >= 24) break;
+    }
+    var spanT = last[0] - base[0];
+    return spanT > 0 ? (last[axisIdx] - base[axisIdx]) / spanT : 0;
   }
 
   // ---- 本周与学期计算 ----
@@ -363,7 +406,6 @@
     onAnchorChanged();
   }
 
-  // 切换到指定周：支持平滑滑轨过渡（相邻周或跨周直达）
   function goWeek(w, opts) {
     opts = opts || {};
     w = Math.max(1, Math.min(state.maxWeek, w));
@@ -394,7 +436,7 @@
     goWeek(target, { auto: true, haptic: true });
   }
 
-  // ---- 设置存储 ----
+  // ---- 设置存储 & 本地课程秒开缓存 ----
   function loadPrefs() {
     var p = null;
     try { p = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch (e) {}
@@ -428,6 +470,94 @@
         lastRefresh: state.lastRefresh
       }));
     } catch (e) {}
+  }
+
+  function packCourse(c) {
+    return {
+      n: c.name,
+      rn: c.rawName,
+      tp: c.types,
+      d: c.day,
+      s: c.start,
+      e: c.end,
+      w: c.weeksRaw,
+      rm: c.room,
+      tc: c.teacher,
+      ex: c.extra
+    };
+  }
+
+  function unpackCourse(o) {
+    var weeksRaw = String(o.w || "");
+    return {
+      name: String(o.n || ""),
+      rawName: String(o.rn || o.n || ""),
+      types: Array.isArray(o.tp) ? o.tp : [],
+      day: Number(o.d) || 1,
+      start: Number(o.s) || 1,
+      end: Number(o.e) || Number(o.s) || 1,
+      weeksRaw: weeksRaw,
+      weeksSet: parseWeeks(weeksRaw),
+      room: String(o.rm || ""),
+      teacher: String(o.tc || ""),
+      extra: Array.isArray(o.ex) ? o.ex : []
+    };
+  }
+
+  function loadCourseCache() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      if (raw && typeof raw === "object" && raw.terms && typeof raw.terms === "object") {
+        state.cache = { terms: raw.terms, lastSem: String(raw.lastSem || "") };
+      }
+    } catch (e) {}
+  }
+
+  function saveCourseCache(k, courses, semText) {
+    if (!k || k === "_") return;
+    try {
+      var terms = state.cache.terms || {};
+      terms[k] = {
+        at: Date.now(),
+        semText: String(semText || ""),
+        list: courses.map(packCourse)
+      };
+      // 最多保留最近访问的 4 个学期，控制体积在十余 KB 以内
+      var keys = Object.keys(terms);
+      if (keys.length > 4) {
+        keys.sort(function (a, b) { return (terms[b].at || 0) - (terms[a].at || 0); });
+        for (var i = 4; i < keys.length; i++) delete terms[keys[i]];
+      }
+      state.cache = { terms: terms, lastSem: courses.length > 0 ? k : state.cache.lastSem };
+      localStorage.setItem(CACHE_KEY, JSON.stringify(state.cache));
+    } catch (e) {}
+  }
+
+  function readCachedCourses(k) {
+    var entry = k && state.cache.terms && state.cache.terms[k];
+    if (!entry || !Array.isArray(entry.list) || !entry.list.length) return null;
+    return { key: k, semText: entry.semText || "", courses: entry.list.map(unpackCourse) };
+  }
+
+  // 打开页面时立即从本地缓存恢复本学期课程（0ms 秒出课表，后台静默向教务核对更新）
+  function hydrateFromCache() {
+    if (state.xhrCourses !== null || state.cachedCourses !== null) return;
+    var cur = currentTerm();
+    var curK = termKey(cur);
+    var prevK = termKey(prevTerm(cur));
+    var tryKeys = [];
+    if (curK) tryKeys.push(curK);
+    if (prevK) tryKeys.push(prevK);
+    if (state.cache.lastSem && tryKeys.indexOf(state.cache.lastSem) === -1) tryKeys.push(state.cache.lastSem);
+    for (var i = 0; i < tryKeys.length; i++) {
+      var hit = readCachedCourses(tryKeys[i]);
+      if (hit) {
+        state.cachedCourses = hit.courses;
+        state.viewSemKey = hit.key;
+        if (hit.semText && !state.semesterText) state.semesterText = hit.semText;
+        return;
+      }
+    }
   }
 
   function installNativeMsgHook() {
@@ -772,8 +902,10 @@
   }
 
   function handleKbJson(json, reqKey) {
-    var courses = parseZfJsonKbList(json.kbList);
+    var courses = dedupeCourses(parseZfJsonKbList(json.kbList));
     var k = reqKey || selectSemKey();
+    var semTxt = (json.xsxx && json.xsxx.XNMC) ? (json.xsxx.XNMC + " 第" + (json.xsxx.XQMMC || "") + "学期") : formatSemKeyLabel(k);
+    saveCourseCache(k, courses, semTxt);
     state.sawXhr = true;
     if (k !== selectSemKey()) {
       autoLog("返回 " + k + " " + courses.length + " 门（不是当前学期，不显示）");
@@ -782,6 +914,7 @@
     }
     autoLog("返回 " + k + " " + courses.length + " 门");
     state.xhrCourses = courses;
+    state.cachedCourses = null;
     markRefreshed();
     try {
       var ks = Object.keys(json);
@@ -793,10 +926,7 @@
     } catch (e) {}
     try { state.xsxxSample = JSON.stringify(json.xsxx || null).slice(0, 400); } catch (e) {}
     try { state.xqbzSample = JSON.stringify(json.xqbzxxszList || null).slice(0, 300); } catch (e) {}
-    state.semesterText = "";
-    if (json.xsxx && json.xsxx.XNMC) {
-      state.semesterText = json.xsxx.XNMC + " 第" + (json.xsxx.XQMMC || "") + "学期";
-    }
+    state.semesterText = semTxt || "";
     var calStart = startFromRqazcList(json.rqazcList);
     if (calStart) {
       state.anchors.cal[k] = { start: calStart, src: "cal" };
@@ -1090,6 +1220,15 @@
     }
     stopAuto();
     haptic("tick");
+    // 若目标学期本地已有缓存，立即 0ms 切过去展示，同时后台向教务刷新最新数据
+    var hit = readCachedCourses(key);
+    if (hit) {
+      state.xhrCourses = null;
+      state.cachedCourses = hit.courses;
+      state.viewSemKey = key;
+      state.userPickedWeek = false;
+      state.lastHash = "";
+    }
     setSelectAndQuery(key);
   }
 
@@ -1297,6 +1436,28 @@
     }
   }
 
+  // ---- 网格纵轴几何（含午间 / 下午 / 晚间分隔带精确行号与纵坐标） ----
+  function gridRowsInfo(maxP) {
+    var pRow = [];
+    var pTop = [];
+    var breaks = [];
+    var parts = [];
+    var curRow = 1;
+    var curY = 0;
+    for (var p = 1; p <= maxP; p++) {
+      pRow[p] = curRow++;
+      pTop[p] = curY;
+      parts.push(ROW_PX + "px");
+      curY += ROW_PX;
+      if (SECTION_BREAKS[p] && p < maxP) {
+        breaks.push({ after: p, row: curRow++, top: curY, label: SECTION_BREAKS[p] });
+        parts.push(GAP_PX + "px");
+        curY += GAP_PX;
+      }
+    }
+    return { pRow: pRow, pTop: pTop, breaks: breaks, totalRows: curRow - 1, template: parts.join(" "), totalHeight: curY };
+  }
+
   // ---- Shadow DOM 样式（无 AI 味，干净克制、原生顺滑） ----
   var FONT = "-apple-system,'PingFang SC','HarmonyOS Sans SC','MiSans','Noto Sans CJK SC','Microsoft YaHei',sans-serif";
 
@@ -1316,13 +1477,15 @@
       ".ykb-title.pressed { transform:scale(0.97); opacity:0.78; }",
       ".ykb-ib.pressed { transform:scale(0.88); background:#EFEFF4; }",
       ".ykb-back.pressed { transform:scale(0.93); background:rgba(45,106,227,0.1); }",
-      ".ykb-card { transition:transform .14s " + EASE_OUT + ", filter .14s; }",
+      ".ykb-day.pressed { transform:scale(0.92); background:#F3F4F8; }",
+      ".ykb-card { transition:transform .14s " + EASE_OUT + ", filter .14s, opacity .2s; }",
       ".ykb-card.pressed { transform:scale(0.965); filter:brightness(0.92); }",
       ".ykb-wk-cell { transition:transform .14s " + EASE_OUT + ", background-color .14s, color .14s; }",
       ".ykb-wk-cell.pressed { transform:scale(0.92); }",
-      ".ykb-row { transition:background-color .12s; }",
+      ".ykb-row, .ykb-d-item { transition:background-color .12s, transform .14s " + EASE_OUT + "; }",
       ".ykb-row.pressed { background:#E7E7ED; }",
-      ".ykb-primary.pressed, .ykb-link.pressed, .ykb-sh-back.pressed, .ykb-sh-act.pressed, .ykb-center .btns button.pressed, .ykb-note button.pressed, .ykb-c-wk.pressed { transform:scale(0.95); opacity:0.8; }",
+      ".ykb-d-item.pressed { transform:scale(0.985); background:#ECECF2; }",
+      ".ykb-primary.pressed, .ykb-link.pressed, .ykb-sh-back.pressed, .ykb-sh-act.pressed, .ykb-sh-nav button.pressed, .ykb-center .btns button.pressed, .ykb-note button.pressed, .ykb-c-wk.pressed { transform:scale(0.94); opacity:0.78; }",
       /* 顶栏 */
       ".ykb-top { flex-shrink:0; background:#FFFFFF; border-bottom:1px solid #EAEAEF; z-index:5; }",
       ".ykb-bar { display:flex; align-items:center; justify-content:space-between; padding:6px 4px 2px 14px; min-height:48px; }",
@@ -1332,20 +1495,21 @@
       ".ykb-title-line svg { color:#98989E; transition:transform .2s " + EASE_OUT + "; }",
       ".ykb-cur { font-size:12px; font-weight:500; color:#2D6AE3; margin-left:4px; }",
       ".ykb-sub { display:flex; align-items:center; gap:6px; font-size:11.5px; color:#8E8E93; margin-top:1px; white-space:nowrap; max-width:100%; overflow:hidden; }",
+      ".ykb-sub.live { color:#2D6AE3; font-weight:500; }",
       ".ykb-sub-txt { overflow:hidden; text-overflow:ellipsis; }",
       ".ykb-actions { display:flex; align-items:center; flex-shrink:0; gap:1px; }",
       ".ykb-back { font-size:13px; font-weight:500; color:#2D6AE3; padding:6px 8px; border-radius:7px; white-space:nowrap; }",
       ".ykb-ib { width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; color:#1C1C1E; border-radius:9px; }",
       ".ykb-ib:disabled { color:#D1D1D6; }",
-      /* 日期行（左角固定 + 7列三栏滑轨） */
-      ".ykb-days-row { display:flex; align-items:stretch; padding:2px 0 5px; }",
+      /* 日期行（左角固定 + 7列三栏滑轨，点任意一天查看单日课程流） */
+      ".ykb-days-row { display:flex; align-items:stretch; padding:1px 0 4px; }",
       ".ykb-corner { width:" + AXIS_PX + "px; flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.1; }",
       ".ykb-corner b { font-size:13.5px; font-weight:600; }",
       ".ykb-corner i { font-style:normal; font-size:10px; color:#8E8E93; }",
       ".ykb-days-vp { flex:1; min-width:0; overflow:hidden; }",
       ".ykb-days-track { width:300%; display:flex; transform:translate3d(-33.333333%,0,0); will-change:transform; }",
       ".ykb-days-pane { width:33.333333%; flex:none; display:grid; }",
-      ".ykb-day { display:flex; flex-direction:column; align-items:center; gap:1px; min-width:0; }",
+      ".ykb-day { display:flex; flex-direction:column; align-items:center; gap:1px; min-width:0; padding:2px 0; border-radius:8px; }",
       ".ykb-day .dn { font-size:11px; color:#8E8E93; }",
       ".ykb-day .dd { font-size:13px; font-weight:600; width:24px; height:24px; line-height:24px; text-align:center; border-radius:50%; }",
       ".ykb-day.wkend .dn, .ykb-day.wkend .dd { color:#B4B4B9; }",
@@ -1367,7 +1531,7 @@
       ".ykb-axis { display:flex; flex-direction:column; align-items:center; justify-content:center; border-bottom:1px solid #F3F3F6; }",
       ".ykb-axis .pn { font-size:12.5px; font-weight:600; line-height:1.22; color:#2C2C2E; }",
       ".ykb-axis .pt { font-size:8.5px; color:#A1A1A6; line-height:1.18; }",
-      ".ykb-axis.sec { border-bottom:3px solid #EAEAEF; }",
+      ".ykb-axis-gap { background:#FAFAFC; border-bottom:1px solid #EFEFF4; }",
       /* 右侧 7 列三栏滑轨 */
       ".ykb-panes-vp { flex:1; min-width:0; overflow:hidden; position:relative; }",
       ".ykb-panes-track { width:300%; display:flex; transform:translate3d(-33.333333%,0,0); will-change:transform; }",
@@ -1376,20 +1540,28 @@
       ".ykb-slot { border-bottom:1px solid #F3F3F6; border-left:1px solid #F7F7F9; }",
       ".ykb-slot.col1 { border-left:none; }",
       ".ykb-slot.today { background:rgba(45,106,227,0.045); }",
-      ".ykb-slot.sec { border-bottom:3px solid #EAEAEF; }",
-      /* 课程卡片：357px 屏下每列约 54px，留足 45px 净宽让四字课名一行排下、叠课教室号不截断 */
+      /* 午间 / 下午 / 晚间 分隔带（伪元素写标签，不污染 innerText） */
+      ".ykb-sec-band { display:flex; align-items:center; gap:7px; padding:0 8px; background:#FAFAFC; border-bottom:1px solid #EFEFF4; pointer-events:none; }",
+      ".ykb-sec-band:before, .ykb-sec-band:after { content:''; flex:1; height:1px; background:#EAEAEF; }",
+      ".ykb-sec-band i { font-style:normal; display:inline-flex; align-items:center; }",
+      ".ykb-sec-band i:after { content:attr(data-label); font-size:9px; font-weight:500; color:#A6A6AE; letter-spacing:0.8px; line-height:1; }",
+      /* 课程卡片：精准适配 357px 窄屏 + 叠课露彩边 + 正在上课高亮 + 已下课降调 */
       ".ykb-card { margin:1px 1px; padding:3.5px 3.5px; border-radius:6px; color:#FFFFFF; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; min-width:0; min-height:0; position:relative; z-index:2; cursor:pointer; }",
-      ".ykb-card.sec-end { margin-bottom:3px; }",
-      ".ykb-card .nm { font-size:11px; font-weight:600; line-height:13.8px; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
-      ".ykb-card .rm { font-size:10px; line-height:12.5px; font-weight:500; opacity:0.94; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; margin-top:2px; }",
+      ".ykb-card.stacked { margin-right:3px; margin-bottom:3px; }",
+      ".ykb-card.done-today { opacity:0.56; filter:saturate(0.8); }",
+      ".ykb-card.done-today.pressed { opacity:0.72; }",
+      ".ykb-card.now-on { z-index:3; box-shadow:0 2px 8px rgba(0,0,0,0.16), inset 0 0 0 1.5px rgba(255,255,255,0.88); }",
+      ".ykb-card .prog { position:absolute; left:0; right:0; top:0; background:rgba(255,255,255,0.18); pointer-events:none; }",
+      ".ykb-card .nm { position:relative; z-index:1; font-size:11px; font-weight:600; line-height:13.8px; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }",
+      ".ykb-card .rm { position:relative; z-index:1; font-size:10px; line-height:12.5px; font-weight:500; opacity:0.94; word-break:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; margin-top:2px; }",
       ".ykb-card.multi .rm { padding-right:13px; }",
-      ".ykb-card .more { position:absolute; right:2px; bottom:2px; font-size:9px; font-weight:600; line-height:12.5px; padding:0 3px; border-radius:3.5px; background:rgba(0,0,0,0.24); }",
-      ".ykb-card .more.clash { background:rgba(255,255,255,0.92); color:#1C1C1E; }",
+      ".ykb-card .more { position:absolute; z-index:2; right:2px; bottom:2px; font-size:9px; font-weight:600; line-height:12.5px; padding:0 3px; border-radius:3.5px; background:rgba(0,0,0,0.24); }",
+      ".ykb-card .more.clash { background:rgba(255,255,255,0.94); color:#1C1C1E; }",
       ".ykb-card.off { background:#F1F1F4 !important; color:#9E9EA6; }",
       ".ykb-card.off .more { background:rgba(0,0,0,0.07); color:#8E8E93; }",
       /* 当前时间红线 */
-      ".ykb-now { position:relative; pointer-events:none; z-index:3; }",
-      ".ykb-now i { position:absolute; left:0; right:1px; height:2px; margin-top:-1px; background:#E5484D; border-radius:1px; box-shadow:0 0 0 0.5px rgba(255,255,255,0.8); }",
+      ".ykb-now { position:relative; pointer-events:none; z-index:4; }",
+      ".ykb-now i { position:absolute; left:0; right:1px; height:2px; margin-top:-1px; background:#E5484D; border-radius:1px; box-shadow:0 0 0 0.5px rgba(255,255,255,0.85); }",
       ".ykb-now i:before { content:''; position:absolute; left:-3px; top:-2.5px; width:7px; height:7px; border-radius:50%; background:#E5484D; box-shadow:0 0 0 1.5px #FFFFFF; }",
       /* 空课表 / 加载中提示 */
       ".ykb-center { position:absolute; left:0; right:0; top:34%; text-align:center; padding:0 24px; pointer-events:none; z-index:3; }",
@@ -1417,7 +1589,28 @@
       ".ykb-sh-title b { font-size:16.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
       ".ykb-sh-title span.sub { font-size:12px; color:#8E8E93; text-align:right; flex-shrink:0; }",
       ".ykb-sh-act { font-size:13px; font-weight:500; color:#2D6AE3; padding:4px 2px; flex-shrink:0; }",
+      ".ykb-sh-nav { display:flex; align-items:center; gap:2px; flex-shrink:0; }",
+      ".ykb-sh-nav span { font-size:12px; color:#8E8E93; margin-right:4px; }",
+      ".ykb-sh-nav button { width:28px; height:28px; border-radius:7px; background:#F4F4F6; display:inline-flex; align-items:center; justify-content:center; color:#1C1C1E; }",
+      ".ykb-sh-nav button:disabled { opacity:0.35; }",
       ".ykb-hint { font-size:12.5px; color:#6B6B70; line-height:1.55; margin:-4px 0 12px; }",
+      /* 单日大字课程流弹层（统一列表分隔线 + 纯色圆角点，不用浅底描边竖条卡片） */
+      ".ykb-d-list { border-radius:11px; background:#F4F4F6; overflow:hidden; }",
+      ".ykb-d-item { width:100%; display:flex; align-items:center; gap:12px; padding:12px 14px; text-align:left; }",
+      ".ykb-d-item + .ykb-d-item { border-top:1px solid #E8E8EC; }",
+      ".ykb-d-item.done { opacity:0.55; }",
+      ".ykb-d-time { width:42px; flex:none; display:flex; flex-direction:column; line-height:1.25; }",
+      ".ykb-d-time b { font-size:13.5px; font-weight:600; color:#1C1C1E; }",
+      ".ykb-d-time span { font-size:11px; color:#8E8E93; margin-top:1px; }",
+      ".ykb-d-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }",
+      ".ykb-d-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }",
+      ".ykb-d-dot { width:9px; height:9px; border-radius:2.5px; flex:none; }",
+      ".ykb-d-name { font-size:15.5px; font-weight:600; color:#1C1C1E; line-height:1.3; }",
+      ".ykb-d-tag { font-size:11.5px; font-weight:400; color:#8E8E93; }",
+      ".ykb-d-tag.live { color:#2D6AE3; font-weight:600; }",
+      ".ykb-d-meta { font-size:12.5px; color:#6E6E73; line-height:1.35; padding-left:15px; }",
+      ".ykb-d-empty { padding:28px 0 22px; text-align:center; color:#8E8E93; font-size:14px; }",
+      ".ykb-d-empty small { display:block; margin-top:4px; font-size:12px; color:#AEAEB4; }",
       /* 选择周次面板 */
       ".ykb-weeks { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; }",
       ".ykb-wk-cell { height:48px; border-radius:9px; background:#F4F4F6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; position:relative; }",
@@ -1456,6 +1649,8 @@
       ".ykb-kv { display:flex; align-items:baseline; gap:14px; font-size:14px; line-height:1.55; padding:2px 0; }",
       ".ykb-kv em { font-style:normal; color:#8E8E93; width:30px; flex-shrink:0; font-size:13.5px; }",
       ".ykb-kv > span { flex:1; min-width:0; }",
+      ".ykb-sib { font-size:13px; color:#3A3A3C; line-height:1.5; }",
+      ".ykb-sib + .ykb-sib { margin-top:2px; }",
       ".ykb-c-wks { display:grid; grid-template-columns:repeat(9, 1fr); gap:4px; margin-top:6px; }",
       ".ykb-c-wk { height:26px; border-radius:5px; font-size:11px; font-weight:500; line-height:1; background:#F4F4F6; color:#C2C2C7; display:flex; align-items:center; justify-content:center; position:relative; }",
       ".ykb-c-wk.cur { padding-bottom:3px; }",
@@ -1503,7 +1698,7 @@
     return state.shadow ? state.shadow.querySelector(sel) : null;
   }
 
-  // ---- 全局即时按压回弹手感（移动超过 7px 立即取消按压，快速点击保持最少 80ms 视觉回弹） ----
+  // ---- 全局即时按压回弹手感 ----
   function bindPressFeedback(sh) {
     var p = null;
     function clearNow() {
@@ -1536,6 +1731,8 @@
   var ICON = {
     left: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     right: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+    leftSm: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+    rightSm: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
     more: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
     down: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
     backSm: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
@@ -1639,7 +1836,7 @@
       d.x = e.touches[0].clientX;
       d.y = e.touches[0].clientY;
       d.dy = 0;
-      d.samples = [[mono(), d.y]];
+      d.samples = [[mono(), 0, d.y]];
     }, { passive: true });
     sheet.addEventListener("touchmove", function (e) {
       if (!d.active || !e.touches || e.touches.length !== 1) return;
@@ -1662,8 +1859,8 @@
       }
       if (e.cancelable) e.preventDefault();
       d.dy = dy > 0 ? dy : dy * 0.12;
-      d.samples.push([mono(), cy]);
-      if (d.samples.length > 6) d.samples.shift();
+      d.samples.push([mono(), cx, cy]);
+      if (d.samples.length > 8) d.samples.shift();
       sheet.style.transform = "translate3d(0," + d.dy.toFixed(1) + "px,0)";
       if (d.dy > 0) {
         var alpha = Math.max(0.05, 0.34 * (1 - Math.min(1, d.dy / 320)));
@@ -1676,10 +1873,8 @@
       d.active = false;
       d.dragging = false;
       if (!wasDragging) return;
-      var s0 = d.samples[0];
-      var s1 = d.samples[d.samples.length - 1];
-      var vy = s1 && s0 && s1[0] > s0[0] ? (s1[1] - s0[1]) / (s1[0] - s0[0]) : 0;
-      if (d.dy > 78 || (d.dy > 20 && vy > 0.42)) {
+      var vy = releaseVelocity(d.samples, 2);
+      if (d.dy > 84 || (d.dy > 24 && vy > 0.42)) {
         mask.style.background = "";
         closeModal(false);
       } else {
@@ -1697,14 +1892,16 @@
     sheet.addEventListener("touchcancel", endDrag, { passive: true });
   }
 
-  function sheetHeader(title, sub, actionId, actionLabel) {
+  function sheetHeader(title, sub, actionId, actionLabel, customRightHtml) {
     var hasBack = state.sheetStack.length > 1;
     var left = '<div class="ykb-sh-left">' +
       (hasBack ? '<button class="ykb-sh-back" id="ykb-sh-back">' + ICON.backSm + "返回</button>" : "") +
       "<b>" + escapeHtml(title) + "</b></div>";
-    var right = actionId
-      ? '<button class="ykb-sh-act" id="' + actionId + '">' + escapeHtml(actionLabel) + "</button>"
-      : (sub ? '<span class="sub">' + escapeHtml(sub) + "</span>" : "");
+    var right = customRightHtml !== undefined ? customRightHtml : (
+      actionId
+        ? '<button class="ykb-sh-act" id="' + actionId + '">' + escapeHtml(actionLabel) + "</button>"
+        : (sub ? '<span class="sub">' + escapeHtml(sub) + "</span>" : "")
+    );
     return '<div class="ykb-sh-title">' + left + right + "</div>";
   }
 
@@ -1726,55 +1923,171 @@
     state.colorMap = map;
   }
 
-  // ---- 各个业务弹层 ----
-  function openCourseDetail(group) {
-    openSheet(function () {
-      var day = group[0].day;
-      var sel = state.selectedWeek;
-      var cw = currentWeek();
-      var mon = weekMonday(sel);
-      var subDate = (mon ? fmtMD(addDays(mon, day - 1)) + " · " : "") + "第" + sel + "周";
-      var html = sheetHeader(DAY_FULL[day], subDate);
-      for (var i = 0; i < group.length; i++) {
-        var c = group[i];
-        var col = PALETTE[colorIndex(c.name)];
-        var inWk = isInWeek(c, sel);
-        var tags = "";
-        if (c.types && c.types.length) tags += "<small>" + escapeHtml(c.types.join(" / ")) + "</small>";
-        if (!inWk) tags += '<small class="off-tag">第' + sel + "周不上</small>";
-        else if (group.length > 1) tags += "<small>本周上课</small>";
-        html += '<div class="ykb-course"><h3><i style="background:' + col + '"></i>' + escapeHtml(c.name) + tags + "</h3>";
-        var tt = periodTimeText(c.start, c.end);
-        html += kv("时间", "第" + c.start + (c.end > c.start ? "–" + c.end : "") + "节" + (tt ? "　" + tt : ""));
-        if (c.room) html += kv("教室", escapeHtml(c.room));
-        if (c.teacher) html += kv("老师", escapeHtml(c.teacher));
-        if (c.weeksRaw) {
-          var wGrid = '<div class="ykb-c-wks">';
-          for (var w = 1; w <= state.maxWeek; w++) {
-            var on = isInWeek(c, w);
-            var wCls = "ykb-c-wk" + (on ? " on" : "") + (w === cw ? " cur" : "") + (w === sel ? " sel" : "");
-            wGrid += '<button class="' + wCls + '" data-jump-wk="' + w + '"' + (on ? ' style="background:' + col + '"' : "") + ">" + w + "</button>";
-          }
-          wGrid += "</div>";
-          html += kv("周次", escapeHtml(c.weeksRaw) + wGrid);
+  // ---- 课程详情面板（支持聚合同名课程其他排课时段 & 微型周次矩阵跳周） ----
+  function buildCourseDetailSpec(group) {
+    var day = group[0].day;
+    var sel = state.selectedWeek;
+    var cw = currentWeek();
+    var mon = weekMonday(sel);
+    var subDate = (mon ? fmtMD(addDays(mon, day - 1)) + " · " : "") + "第" + sel + "周";
+    var html = sheetHeader(DAY_FULL[day], subDate);
+    for (var i = 0; i < group.length; i++) {
+      var c = group[i];
+      var col = PALETTE[colorIndex(c.name)];
+      var inWk = isInWeek(c, sel);
+      var tags = "";
+      if (c.types && c.types.length) tags += "<small>" + escapeHtml(c.types.join(" / ")) + "</small>";
+      if (!inWk) tags += '<small class="off-tag">第' + sel + "周不上</small>";
+      else if (group.length > 1) tags += "<small>本周上课</small>";
+      html += '<div class="ykb-course"><h3><i style="background:' + col + '"></i>' + escapeHtml(c.name) + tags + "</h3>";
+      var tt = periodTimeText(c.start, c.end);
+      html += kv("时间", "第" + c.start + (c.end > c.start ? "–" + c.end : "") + "节" + (tt ? "　" + tt : ""));
+      if (c.room) html += kv("教室", escapeHtml(c.room));
+      if (c.teacher) html += kv("老师", escapeHtml(c.teacher));
+      if (c.weeksRaw) {
+        var wGrid = '<div class="ykb-c-wks">';
+        for (var w = 1; w <= state.maxWeek; w++) {
+          var on = isInWeek(c, w);
+          var wCls = "ykb-c-wk" + (on ? " on" : "") + (w === cw ? " cur" : "") + (w === sel ? " sel" : "");
+          wGrid += '<button class="' + wCls + '" data-jump-wk="' + w + '"' + (on ? ' style="background:' + col + '"' : "") + ">" + w + "</button>";
         }
-        if (c.extra && c.extra.length) html += kv("其他", escapeHtml(c.extra.join(" · ")));
+        wGrid += "</div>";
+        html += kv("周次", escapeHtml(c.weeksRaw) + wGrid);
+      }
+      // 查找本学期同名课程的其他时段（例如理论课之外的实验课 / 另一天的排课）
+      var siblings = [];
+      for (var si = 0; si < state.courses.length; si++) {
+        var sc = state.courses[si];
+        if (sc !== c && sc.name === c.name && (sc.day !== c.day || sc.start !== c.start || sc.weeksRaw !== c.weeksRaw)) {
+          var sParts = [DAY_NAMES[sc.day] + " 第" + sc.start + (sc.end > sc.start ? "–" + sc.end : "") + "节"];
+          if (sc.types && sc.types.length) sParts.push(sc.types.join("/"));
+          if (sc.room) sParts.push(sc.room);
+          if (sc.weeksRaw && sc.weeksRaw !== c.weeksRaw) sParts.push(sc.weeksRaw);
+          siblings.push('<div class="ykb-sib">' + escapeHtml(sParts.join(" · ")) + "</div>");
+        }
+      }
+      if (siblings.length) html += kv("同课", siblings.join(""));
+      if (c.extra && c.extra.length) html += kv("其他", escapeHtml(c.extra.join(" · ")));
+      html += "</div>";
+    }
+    return {
+      html: html,
+      bind: function (body) {
+        var wBtns = body.querySelectorAll("[data-jump-wk]");
+        for (var j = 0; j < wBtns.length; j++) {
+          wBtns[j].onclick = function () {
+            var targetW = parseInt(this.getAttribute("data-jump-wk"), 10) || 1;
+            closeModal(false);
+            goWeek(targetW);
+          };
+        }
+      }
+    };
+  }
+
+  function openCourseDetail(group) {
+    openSheet(function () { return buildCourseDetailSpec(group); });
+  }
+
+  // ---- 单日大字课程流弹层（点击顶栏星期/日期进入，支持左右切日与点进课程详情） ----
+  function openDaySchedule(initialDay) {
+    var view = { week: state.selectedWeek, day: initialDay };
+
+    function buildDaySpec() {
+      var wk = view.week;
+      var dy = view.day;
+      var cw = currentWeek();
+      var phase = termPhase(cw);
+      var mon = weekMonday(wk);
+      var date = mon ? addDays(mon, dy - 1) : null;
+      var todayStr = ymd(new Date());
+      var isTd = !!date && ymd(date) === todayStr;
+      var nowM = nowMinutes();
+
+      var title = (isTd ? "今天 · " : "") + DAY_FULL[dy];
+      var subLabel = (date ? fmtMD(date) + " · " : "") + "第" + wk + "周";
+      var canPrev = !(wk <= 1 && dy <= 1);
+      var canNext = !(wk >= state.maxWeek && dy >= 7);
+      var navHtml = '<div class="ykb-sh-nav"><span>' + escapeHtml(subLabel) + "</span>" +
+        '<button id="ykb-day-prev" aria-label="前一天"' + (canPrev ? "" : " disabled") + ">" + ICON.leftSm + "</button>" +
+        '<button id="ykb-day-next" aria-label="后一天"' + (canNext ? "" : " disabled") + ">" + ICON.rightSm + "</button></div>";
+      var html = sheetHeader(title, "", "", "", navHtml);
+
+      var dayAct = [];
+      var otherWeekCnt = 0;
+      for (var i = 0; i < state.courses.length; i++) {
+        var c = state.courses[i];
+        if (c.day !== dy) continue;
+        if (isInWeek(c, wk)) dayAct.push(c);
+        else otherWeekCnt++;
+      }
+      dayAct.sort(function (a, b) { return a.start !== b.start ? a.start - b.start : a.end - b.end; });
+
+      if (dayAct.length === 0) {
+        html += '<div class="ykb-d-empty">' + (isTd ? "今天没有课" : "这天没有课") +
+          (otherWeekCnt > 0 ? "<small>其他周在" + DAY_NAMES[dy] + "有 " + otherWeekCnt + " 门课</small>" : "") + "</div>";
+      } else {
+        html += '<div class="ykb-d-list">';
+        for (var j = 0; j < dayAct.length; j++) {
+          var it = dayAct[j];
+          var col = PALETTE[colorIndex(it.name)];
+          var stM = courseStartMin(it);
+          var enM = courseEndMin(it);
+          var stTxt = PERIOD_TIMES[it.start] ? PERIOD_TIMES[it.start][0] : "";
+          var enTxt = PERIOD_TIMES[it.end] ? PERIOD_TIMES[it.end][1] : "";
+          var isNow = phase === "in" && isTd && stM <= nowM && nowM < enM;
+          var isDone = phase === "in" && isTd && enM <= nowM;
+          var statusTag = "";
+          if (isNow) statusTag = '<span class="ykb-d-tag live">上课中 · 剩' + (enM - nowM) + "分</span>";
+          else if (phase === "in" && isTd && stM > nowM && stM - nowM <= 60) statusTag = '<span class="ykb-d-tag live">' + (stM - nowM) + "分后上课</span>";
+          else if (isDone) statusTag = '<span class="ykb-d-tag">已下课</span>';
+          else if (it.types && it.types.length) statusTag = '<span class="ykb-d-tag">' + escapeHtml(it.types.join("/")) + "</span>";
+
+          var metaParts = ["第" + it.start + (it.end > it.start ? "–" + it.end : "") + "节"];
+          if (it.room) metaParts.push(it.room);
+          if (it.teacher) metaParts.push(it.teacher);
+
+          html += '<button class="ykb-d-item' + (isDone ? " done" : "") + '" data-day-idx="' + j + '">' +
+            '<div class="ykb-d-time"><b>' + stTxt + "</b><span>" + enTxt + "</span></div>" +
+            '<div class="ykb-d-main"><div class="ykb-d-head"><i class="ykb-d-dot" style="background:' + col + '"></i><span class="ykb-d-name">' + escapeHtml(it.name) + "</span>" + statusTag + "</div>" +
+            '<div class="ykb-d-meta">' + escapeHtml(metaParts.join(" · ")) + "</div></div>" + ICON.chevR + "</button>";
+        }
         html += "</div>";
       }
+
       return {
         html: html,
         bind: function (body) {
-          var wBtns = body.querySelectorAll("[data-jump-wk]");
-          for (var j = 0; j < wBtns.length; j++) {
-            wBtns[j].onclick = function () {
-              var targetW = parseInt(this.getAttribute("data-jump-wk"), 10) || 1;
-              closeModal(false);
-              goWeek(targetW);
+          function stepDay(delta) {
+            var nd = view.day + delta;
+            var nw = view.week;
+            if (nd > 7) { nd = 1; nw++; }
+            else if (nd < 1) { nd = 7; nw--; }
+            if (nw < 1 || nw > state.maxWeek) return;
+            view.day = nd;
+            if (nw !== view.week) {
+              view.week = nw;
+              state.selectedWeek = nw;
+              state.userPickedWeek = true;
+              render();
+            }
+            haptic("tick");
+            renderSheetTop(delta > 0 ? "push" : "pop");
+          }
+          bindIn(body, "#ykb-day-prev", function () { stepDay(-1); });
+          bindIn(body, "#ykb-day-next", function () { stepDay(1); });
+          var items = body.querySelectorAll("[data-day-idx]");
+          for (var m = 0; m < items.length; m++) {
+            items[m].onclick = function () {
+              var picked = dayAct[parseInt(this.getAttribute("data-day-idx"), 10)];
+              if (picked) pushSheet(function () { return buildCourseDetailSpec([picked]); });
             };
           }
         }
       };
-    });
+    }
+
+    openSheet(buildDaySpec);
   }
 
   function buildCalibrateSpec() {
@@ -1795,7 +2108,8 @@
     html += '<div class="ykb-weeks">';
     var total = Math.max(state.maxWeek, 20);
     for (var w = 1; w <= total; w++) {
-      html += '<button class="ykb-wk-cell' + (w === cw ? " cur" : "") + '" data-cw="' + w + '"><span class="n">' + w + '</span><span class="d">' + (w === cw ? "本周" : "") + "</span></button>";
+      var mon = weekMonday(w);
+      html += '<button class="ykb-wk-cell' + (w === cw ? " cur" : "") + '" data-cw="' + w + '"><span class="n">' + w + '</span><span class="d">' + (w === cw ? "本周" : (mon ? fmtSlash(mon) : "")) + "</span></button>";
     }
     html += "</div>";
     if (state.anchors.manual[k]) html += '<button class="ykb-link" id="ykb-calib-auto">恢复自动识别</button>';
@@ -1878,7 +2192,6 @@
       var k = termKey(candidates[j]);
       if (!k || seen[k]) continue;
       seen[k] = true;
-      // 下学期只有在当前已选中、或当前已是第1学期末/已存在时保留在列表底部或顶部
       if (j === 0 && k !== curSel) continue;
       out.push({ key: k, label: formatSemKeyLabel(k), isCur: k === curK });
     }
@@ -1918,6 +2231,9 @@
         var it = quickList[i];
         var isSel = it.key === curSel;
         var cnt = state.semCount[it.key];
+        if (cnt === undefined && state.cache.terms[it.key] && Array.isArray(state.cache.terms[it.key].list)) {
+          cnt = state.cache.terms[it.key].list.length;
+        }
         var noteParts = [];
         if (it.isCur) noteParts.push("本学期");
         if (cnt !== undefined) noteParts.push(cnt > 0 ? cnt + " 门课" : "无课");
@@ -1977,9 +2293,10 @@
     var k = semKey();
     var an = resolveAnchor();
     var a = state.anchors;
+    var srcKind = state.xhrCourses ? "XHR(" + state.xhrCourses.length + ")" : (state.cachedCourses ? "缓存(" + state.cachedCourses.length + ")" : "DOM");
     var lines = [];
     lines.push("URL: " + location.href);
-    lines.push("课程来源: " + (state.xhrCourses ? "XHR(" + state.xhrCourses.length + ")" : "DOM") + " | 总课程: " + state.courses.length + " | 第" + state.selectedWeek + "周: " + state.lastDisplayCount + " 门");
+    lines.push("课程来源: " + srcKind + " | 总课程: " + state.courses.length + " | 第" + state.selectedWeek + "周: " + state.lastDisplayCount + " 门");
     lines.push("学期: " + k + (state.userPickedSem ? "（手动切换过，原学期 " + state.homeSemKey + "）" : ""));
     var au = state.auto;
     var xnmEl = document.getElementById("xnm");
@@ -1990,6 +2307,7 @@
     lines.push("  手动: " + (a.manual[k] || "-") + " | 课表接口: " + (a.cal[k] ? a.cal[k].start + " (" + a.cal[k].src + ")" : "-"));
     lines.push("  App校历: " + (a.app ? a.app.start + "（" + a.app.at + " 是第" + a.app.week + "周）" : "-") + " | 旧版: " + (a.legacy || "-"));
     lines.push("上次刷新: " + (state.lastRefresh ? new Date(state.lastRefresh).toLocaleString() : "-"));
+    lines.push("本地缓存学期: " + (Object.keys(state.cache.terms || {}).join(", ") || "-"));
     lines.push("App 消息: " + (state.appMsgLog.length ? state.appMsgLog.join(" / ") : "没收到") + (state.pingedApp ? "（已请求重发）" : ""));
     for (var di = 0; di < state.appDbgLog.length; di++) lines.push("App 诊断: " + state.appDbgLog[di]);
     if (state.rqazcInfo) lines.push("rqazc: " + state.rqazcInfo);
@@ -2051,6 +2369,7 @@
     openSheet(function () {
       var html = sheetHeader(readSemesterInfo(), "");
       html += '<div class="ykb-list">';
+      html += menuRow("ykb-m-today", "今日课程流", DAY_NAMES[getTodayWeekday()], true);
       html += menuRow("ykb-m-refresh", "刷新课表", refreshText() ? "上次 " + refreshText().replace(" 更新", "") : "", false);
       html += menuRow("ykb-m-sem", "切换学期", "", true);
       html += menuRow("ykb-m-calib", "校准周次", weekStatusText(), true);
@@ -2063,6 +2382,15 @@
       return {
         html: html,
         bind: function (body) {
+          bindIn(body, "#ykb-m-today", function () {
+            var cw = currentWeek();
+            if (termPhase(cw) === "in" && state.selectedWeek !== cw) {
+              state.selectedWeek = cw;
+              state.userPickedWeek = false;
+              render();
+            }
+            openDaySchedule(getTodayWeekday());
+          });
           bindIn(body, "#ykb-m-refresh", function () {
             closeModal(false);
             haptic("tick");
@@ -2103,19 +2431,24 @@
     return "repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, " + wkFr + "))";
   }
 
-  function toMin(hhmm) {
-    var p = String(hhmm).split(":");
-    return parseInt(p[0], 10) * 60 + parseInt(p[1], 10);
-  }
-
   function nowOffset() {
-    var d = new Date();
-    var m = d.getHours() * 60 + d.getMinutes();
-    for (var p = 1; p <= PERIOD_COUNT; p++) {
+    var maxP = Math.min(PERIOD_COUNT, state.maxPeriod);
+    var info = gridRowsInfo(state.maxPeriod);
+    var m = nowMinutes();
+    for (var p = 1; p <= maxP; p++) {
       var st = toMin(PERIOD_TIMES[p][0]);
       var en = toMin(PERIOD_TIMES[p][1]);
-      if (m < st) return p === 1 ? null : (p - 1) * ROW_PX;
-      if (m <= en) return Math.round((p - 1) * ROW_PX + ((m - st) / (en - st)) * ROW_PX);
+      if (m < st) {
+        if (p === 1) return null;
+        var prevEn = toMin(PERIOD_TIMES[p - 1][1]);
+        var prevBot = info.pTop[p - 1] + ROW_PX;
+        var curTop = info.pTop[p];
+        if (curTop > prevBot && st > prevEn) {
+          return Math.round(prevBot + ((m - prevEn) / (st - prevEn)) * (curTop - prevBot));
+        }
+        return curTop;
+      }
+      if (m <= en) return Math.round(info.pTop[p] + ((m - st) / (en - st)) * ROW_PX);
     }
     return null;
   }
@@ -2130,18 +2463,16 @@
     }
   }
 
-  // 首次打开课表时：等课程与本周都认出来后，若当前已过中午 13:30，自动滚到能完整看到下午与晚课的位置
   function scrollToNowIfHelpful(smooth) {
     if (!state.ui || !state.ui.scroll || !state.courses.length) return false;
     var cw = currentWeek();
     if (termPhase(cw) !== "in" || state.selectedWeek !== cw) return false;
-    var d = new Date();
-    var mins = d.getHours() * 60 + d.getMinutes();
+    var mins = nowMinutes();
     var sc = state.ui.scroll;
     var target = 0;
     if (mins >= 13 * 60 + 30 && mins <= 21 * 60) {
       var y = nowOffset();
-      var anchorY = y !== null ? y : 6 * ROW_PX;
+      var anchorY = y !== null ? y : gridRowsInfo(state.maxPeriod).pTop[7] || 6 * ROW_PX;
       var maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
       target = Math.max(0, Math.min(maxScroll, Math.round(anchorY - sc.clientHeight * 0.34)));
     }
@@ -2161,7 +2492,7 @@
         '<div class="ykb-bar">' +
           '<button class="ykb-title" id="ykb-wk-pick">' +
             '<span class="ykb-title-line"><span class="ykb-wk" id="ykb-wk-txt"></span>' + ICON.down + '<span class="ykb-cur" id="ykb-cur-tag">本周</span></span>' +
-            '<span class="ykb-sub"><span class="ykb-sub-txt" id="ykb-sub-txt"></span><i class="ykb-spin go" id="ykb-top-spin" style="display:none"></i></span>' +
+            '<span class="ykb-sub" id="ykb-sub"><span class="ykb-sub-txt" id="ykb-sub-txt"></span><i class="ykb-spin go" id="ykb-top-spin" style="display:none"></i></span>' +
           "</button>" +
           '<div class="ykb-actions">' +
             '<button class="ykb-back" id="ykb-back-cur" style="display:none">回本周</button>' +
@@ -2201,6 +2532,7 @@
       root: root,
       wkTxt: root.querySelector("#ykb-wk-txt"),
       curTag: root.querySelector("#ykb-cur-tag"),
+      subWrap: root.querySelector("#ykb-sub"),
       subTxt: root.querySelector("#ykb-sub-txt"),
       topSpin: root.querySelector("#ykb-top-spin"),
       backCur: root.querySelector("#ykb-back-cur"),
@@ -2233,12 +2565,15 @@
       if (!state.programmaticScroll && ui.scroll.scrollTop > 4) state.userScrolled = true;
     }, { passive: true });
 
+    // 点击表头任意一天星期/日期：打开当天单日大字课程流
     ui.daysTrack.addEventListener("click", function (e) {
-      var td = e.target && e.target.closest ? e.target.closest(".ykb-day.today") : null;
-      if (td) scrollToNowIfHelpful(true);
+      var dayBtn = e.target && e.target.closest ? e.target.closest("[data-day]") : null;
+      if (dayBtn) {
+        var dIdx = parseInt(dayBtn.getAttribute("data-day"), 10);
+        if (dIdx >= 1 && dIdx <= 7) openDaySchedule(dIdx);
+      }
     });
 
-    // 点击课程卡片或空课表按钮（事件委托在持久容器上，无需每次重建绑定）
     ui.panesTrack.addEventListener("click", function (e) {
       var t = e.target && e.target.closest ? e.target.closest("[data-slot], [data-empty-act]") : null;
       if (!t) return;
@@ -2269,8 +2604,43 @@
     }
   }
 
-  // 顶栏副标题：看本周时显示今天日期与更新时间；看其他周时显示该周起止日期与距本周关系（消除信息错位）
-  function buildHeaderSub(sel, cw, phase, busy) {
+  // 今日实时课况摘要（正在上课 / 下一节预告 / 今日已上完）
+  function buildTodayBrief(cw) {
+    var wd = getTodayWeekday();
+    var todayList = [];
+    for (var i = 0; i < state.courses.length; i++) {
+      var c = state.courses[i];
+      if (c.day === wd && isInWeek(c, cw)) todayList.push(c);
+    }
+    if (todayList.length === 0) {
+      return { text: fmtMD(new Date()) + " " + DAY_NAMES[wd] + (state.courses.length ? " · 今天没课" : ""), live: false };
+    }
+    todayList.sort(function (a, b) { return a.start - b.start; });
+    var nowM = nowMinutes();
+    for (var j = 0; j < todayList.length; j++) {
+      var cur = todayList[j];
+      var st = courseStartMin(cur);
+      var en = courseEndMin(cur);
+      if (st <= nowM && nowM < en) {
+        return {
+          text: "上课中 · " + cur.name + "（剩" + (en - nowM) + "分）",
+          live: true
+        };
+      }
+      if (st > nowM) {
+        var wait = st - nowM;
+        var stStr = PERIOD_TIMES[cur.start] ? PERIOD_TIMES[cur.start][0] : "";
+        var loc = cur.room ? " · " + cur.room : "";
+        if (wait <= 60) {
+          return { text: wait + "分后 " + cur.name + loc, live: true };
+        }
+        return { text: stStr + " " + cur.name + loc, live: false };
+      }
+    }
+    return { text: fmtMD(new Date()) + " " + DAY_NAMES[wd] + " · 今日" + todayList.length + "节已上完", live: false };
+  }
+
+  function buildHeaderSub(sel, cw, phase) {
     var today = new Date();
     if (phase === "in" && sel !== cw) {
       var mon = weekMonday(sel);
@@ -2278,9 +2648,12 @@
       var rel = diff === 1 ? "下周" : (diff === -1 ? "上周" : (diff > 0 ? diff + "周后" : (-diff) + "周前"));
       if (mon) {
         var sun = addDays(mon, 6);
-        return fmtMD(mon) + "–" + fmtMD(sun) + " · " + rel;
+        return { text: fmtMD(mon) + "–" + fmtMD(sun) + " · " + rel, live: false };
       }
-      return rel + " · 本周第" + cw + "周";
+      return { text: rel + " · 本周第" + cw + "周", live: false };
+    }
+    if (phase === "in" && sel === cw) {
+      return buildTodayBrief(cw);
     }
     var sub = fmtMD(today) + " " + DAY_NAMES[getTodayWeekday()];
     if (phase === "before") {
@@ -2288,23 +2661,24 @@
       sub += sMon ? " · " + fmtMD(sMon) + "–" + fmtMD(addDays(sMon, 6)) : " · 还没开学";
     } else if (phase === "after") {
       sub += " · 学期已结束";
-    } else if (refreshText() && !(busy && !state.refreshing)) {
-      sub += " · " + refreshText();
     }
-    return sub;
+    return { text: sub, live: false };
   }
 
   function syncTopBar() {
     var ui = state.ui;
+    if (!ui) return;
     var cw = currentWeek();
     var phase = termPhase(cw);
     var sel = state.selectedWeek;
     var isCur = phase === "in" && sel === cw;
     var busy = state.loading || !!state.auto.probe;
+    var subObj = buildHeaderSub(sel, cw, phase);
 
     ui.wkTxt.textContent = "第" + sel + "周";
     ui.curTag.style.display = isCur ? "" : "none";
-    ui.subTxt.textContent = buildHeaderSub(sel, cw, phase, busy);
+    ui.subTxt.textContent = subObj.text;
+    ui.subWrap.className = "ykb-sub" + (subObj.live ? " live" : "");
     ui.topSpin.style.display = busy && !state.refreshing ? "inline-block" : "none";
     ui.backCur.style.display = phase === "in" && !isCur ? "" : "none";
     ui.prevBtn.disabled = sel <= 1;
@@ -2324,13 +2698,16 @@
     var maxP = state.maxPeriod;
     if (ui.axisPeriods === maxP) return;
     ui.axisPeriods = maxP;
-    ui.axisCol.style.gridTemplateRows = "repeat(" + maxP + ", " + ROW_PX + "px)";
+    var info = gridRowsInfo(maxP);
+    ui.axisCol.style.gridTemplateRows = info.template;
     var html = "";
     for (var p = 1; p <= maxP; p++) {
-      var sec = SECTION_ENDS[p] && p < maxP;
       var t = PERIOD_TIMES[p];
-      html += '<div class="ykb-axis' + (sec ? " sec" : "") + '"><span class="pn">' + p + "</span>" +
+      html += '<div class="ykb-axis" style="grid-row:' + info.pRow[p] + '"><span class="pn">' + p + "</span>" +
         (t ? '<span class="pt">' + t[0] + '</span><span class="pt">' + t[1] + "</span>" : "") + "</div>";
+    }
+    for (var b = 0; b < info.breaks.length; b++) {
+      html += '<div class="ykb-axis-gap" style="grid-row:' + info.breaks[b].row + '"></div>';
     }
     ui.axisCol.innerHTML = html;
   }
@@ -2350,14 +2727,13 @@
       var isTd = !!date && ymd(date) === todayYmd;
       if (isTd) todayCol = d;
       var dd = date ? (isTd ? "今" : pad2(date.getDate())) : "";
-      html += '<div class="ykb-day' + (d >= 6 ? " wkend" : "") + (isTd ? " today" : "") + '"><span class="dn">' + DAY_SHORT[d] + "</span>" +
-        (dd ? '<span class="dd">' + dd + "</span>" : "") + "</div>";
+      html += '<button class="ykb-day' + (d >= 6 ? " wkend" : "") + (isTd ? " today" : "") + '" data-day="' + d + '"><span class="dn">' + DAY_SHORT[d] + "</span>" +
+        (dd ? '<span class="dd">' + dd + "</span>" : "") + "</button>";
     }
     paneEl.innerHTML = html;
     return todayCol;
   }
 
-  // 把同一天的课程按时间重叠分组：先合并不相交的本周上课区间，再把重叠的非本周课挂进对应组（绝不让非本周课吞掉本周课格子）
   function groupDayCourses(dayCourses, weekNum) {
     var act = [];
     var inact = [];
@@ -2412,14 +2788,16 @@
 
   function renderGridPane(paneEl, weekNum, cols, todayCol, slotPrefix, isMain) {
     var maxP = state.maxPeriod;
+    var info = gridRowsInfo(maxP);
     if (weekNum < 1 || weekNum > state.maxWeek) {
-      paneEl.innerHTML = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:repeat(" + maxP + ", " + ROW_PX + 'px)"></div>';
+      paneEl.innerHTML = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:" + info.template + '"></div>';
       return;
     }
     var cw = currentWeek();
     var phase = termPhase(cw);
     var isCur = phase === "in" && weekNum === cw;
     var busy = state.loading || !!state.auto.probe;
+    var nowM = nowMinutes();
 
     var activeCountTotal = 0;
     var displayList = [];
@@ -2434,17 +2812,20 @@
     }
     if (isMain) state.lastDisplayCount = activeCountTotal;
 
-    var html = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:repeat(" + maxP + ", " + ROW_PX + 'px)">';
+    var html = '<div class="ykb-grid" style="grid-template-columns:' + cols + ";grid-template-rows:" + info.template + '">';
     for (var p = 1; p <= maxP; p++) {
-      var sec = SECTION_ENDS[p] && p < maxP;
       for (var colD = 1; colD <= 7; colD++) {
-        html += '<div class="ykb-slot' + (colD === 1 ? " col1" : "") + (sec ? " sec" : "") + (colD === todayCol ? " today" : "") +
-          '" style="grid-column:' + colD + ";grid-row:" + p + '"></div>';
+        html += '<div class="ykb-slot' + (colD === 1 ? " col1" : "") + (colD === todayCol ? " today" : "") +
+          '" style="grid-column:' + colD + ";grid-row:" + info.pRow[p] + '"></div>';
       }
+    }
+    for (var bi = 0; bi < info.breaks.length; bi++) {
+      var brk = info.breaks[bi];
+      html += '<div class="ykb-sec-band" style="grid-column:1/8;grid-row:' + brk.row + '"><i data-label="' + brk.label + '"></i></div>';
     }
 
     if (todayCol) {
-      html += '<div class="ykb-now" style="grid-column:' + todayCol + ";grid-row:1/" + (maxP + 1) + '"><i class="ykb-now-line"' +
+      html += '<div class="ykb-now" style="grid-column:' + todayCol + ";grid-row:1/" + (info.totalRows + 1) + '"><i class="ykb-now-line"' +
         (isMain ? ' id="ykb-now-line"' : "") + ' style="display:none"></i></div>';
     }
 
@@ -2458,20 +2839,43 @@
         var grpObj = groups[g];
         var grp = grpObj.items;
         var primary = grp[0];
-        var rStart = Math.max(1, Math.min(maxP, grpObj.start));
-        var rEnd = Math.max(rStart, Math.min(maxP, grpObj.end)) + 1;
+        var pStart = Math.max(1, Math.min(maxP, grpObj.start));
+        var pEnd = Math.max(pStart, Math.min(maxP, grpObj.end));
+        var rStart = info.pRow[pStart];
+        var rEnd = info.pRow[pEnd] + 1;
         var slotKey = slotPrefix + "_" + dayIdx + "_" + g;
         state.slotMap[slotKey] = grp;
-        var span = rEnd - rStart;
-        var isSecEnd = SECTION_ENDS[rEnd - 1] && (rEnd - 1) < maxP;
-        var inner = span * ROW_PX - 2 - 7;
+
+        var cardPx = (info.pTop[pEnd] + ROW_PX) - info.pTop[pStart];
+        var span = pEnd - pStart + 1;
+        var inner = cardPx - 2 - 7 - (grp.length > 1 ? 2 : 0);
         var roomLines = primary.room ? (span <= 1 ? 1 : 3) : 0;
         var nameLines = Math.max(1, Math.floor((inner - (roomLines ? Math.min(roomLines, 2) * 12.5 + 2 : 0)) / 13.8));
+
+        // 今日实时状态：正在上课高亮 + 进度蒙层；今天已下课柔和弱化
+        var isTodayActive = isCur && dayIdx === todayCol && grpObj.activeCount > 0;
+        var stM = courseStartMin(primary);
+        var enM = courseEndMin(primary);
+        var nowOn = isTodayActive && stM <= nowM && nowM < enM;
+        var doneToday = isTodayActive && enM <= nowM;
+        var progPct = nowOn && enM > stM ? Math.round(((nowM - stM) / (enM - stM)) * 100) : 0;
+
+        // 叠课露彩边：第二门课在本周上课时露其主题色，非本周时露浅灰边
+        var extraStyle = "";
+        if (grp.length > 1) {
+          var secCourse = grp[1];
+          var secColor = isInWeek(secCourse, weekNum) ? PALETTE[colorIndex(secCourse.name)] : "#D8D8E0";
+          var stackShadow = "1px 1px 0 0 #FFFFFF, 3px 3px 0 0 " + secColor;
+          if (nowOn) stackShadow += ", inset 0 0 0 1.5px rgba(255,255,255,0.88)";
+          extraStyle = ";box-shadow:" + stackShadow;
+        }
+
         var cls = "ykb-card ykb-c" + colorIndex(primary.name) +
           (grpObj.activeCount > 0 ? "" : " off") +
-          (grp.length > 1 ? " multi" : "") +
-          (isSecEnd ? " sec-end" : "");
-        html += '<div class="' + cls + '" data-slot="' + slotKey + '" style="grid-column:' + dayIdx + ";grid-row:" + rStart + "/" + rEnd + '">';
+          (grp.length > 1 ? " multi stacked" : "") +
+          (nowOn ? " now-on" : (doneToday ? " done-today" : ""));
+        html += '<div class="' + cls + '" data-slot="' + slotKey + '" style="grid-column:' + dayIdx + ";grid-row:" + rStart + "/" + rEnd + extraStyle + '">';
+        if (nowOn && progPct > 0) html += '<i class="prog" style="height:' + progPct + '%"></i>';
         html += '<div class="nm" style="-webkit-line-clamp:' + nameLines + '">' + escapeHtml(primary.name) + "</div>";
         if (roomLines) html += '<div class="rm" style="-webkit-line-clamp:' + roomLines + '">' + escapeHtml(primary.room) + "</div>";
         if (grp.length > 1) {
@@ -2566,7 +2970,6 @@
     var ui = state.ui;
     var dir = toW > fromW ? 1 : -1;
     var cols = dayColumnsTemplate();
-    // 跨多周跳转时，直接把目标周画在相邻槽里，滑一次直达，不闪过中间十几周
     if (Math.abs(toW - fromW) > 1) {
       var idx = dir > 0 ? 2 : 0;
       var td = renderDaysPane(ui.dayPanes[idx], toW, cols);
@@ -2579,7 +2982,6 @@
     if (startDx) {
       setTracksTransform("translate3d(calc(-33.333333% + " + startDx.toFixed(1) + "px),0,0)", "none");
     }
-    // 强制读取一次几何，确保浏览器应用起点后再跑过渡
     void ui.panesTrack.offsetWidth;
     var targetPct = dir > 0 ? "-66.666667%" : "0%";
     var trans = "transform " + duration + "ms " + EASE_OUT;
@@ -2671,11 +3073,11 @@
     ui.pullSpin.className = spinning ? "ykb-spin go" : "ykb-spin";
   }
 
-  // ---- 手势系统：跟手 1:1 左右换周（边缘阻尼 + 轻拂速度）+ 非线性阻尼下拉刷新 + 外层防抢滑 ----
+  // ---- 手势系统：跟手 1:1 左右换周（边缘阻尼 + 停顿速度归零）+ 非线性阻尼下拉刷新 ----
   function bindGestures(root, ui) {
     var g = {
       active: false,
-      mode: "", // "" | "h" | "pull" | "v"
+      mode: "",
       x: 0,
       y: 0,
       dx: 0,
@@ -2715,7 +3117,7 @@
       var dx = t.clientX - g.x;
       var dy = t.clientY - g.y;
       g.samples.push([mono(), t.clientX, t.clientY]);
-      if (g.samples.length > 6) g.samples.shift();
+      if (g.samples.length > 8) g.samples.shift();
 
       if (!g.mode) {
         if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return;
@@ -2737,7 +3139,6 @@
         var eff = (atLeftEdge || atRightEdge) ? dx * 0.26 : Math.max(-g.paneW, Math.min(g.paneW, dx));
         g.effDx = eff;
         setTracksTransform("translate3d(calc(-33.333333% + " + eff.toFixed(1) + "px),0,0)", "none");
-        // 拖过半屏时左上角月份实时跟着预览目标周
         var previewW = eff < -g.paneW * 0.5 ? state.selectedWeek + 1 : (eff > g.paneW * 0.5 ? state.selectedWeek - 1 : state.selectedWeek);
         renderCorner(Math.max(1, Math.min(state.maxWeek, previewW)));
         return;
@@ -2754,7 +3155,6 @@
         return;
       }
 
-      // 纵向滚动边界防穿透：在顶栏或课表滚到顶/底继续拖时拦住外层 WebView 晃动
       if (g.mode === "v" && e.cancelable) {
         if (g.inTop) {
           e.preventDefault();
@@ -2773,11 +3173,11 @@
       g.mode = "";
 
       if (mode === "h") {
-        var s0 = g.samples[0];
-        var s1 = g.samples[g.samples.length - 1];
-        var vx = !cancelled && s1 && s0 && s1[0] > s0[0] ? (s1[1] - s0[1]) / (s1[0] - s0[0]) : 0;
-        var nextOk = !cancelled && state.selectedWeek < state.maxWeek && (g.dx < -g.paneW * 0.22 || (g.dx < -16 && vx < -0.32));
-        var prevOk = !cancelled && state.selectedWeek > 1 && (g.dx > g.paneW * 0.22 || (g.dx > 16 && vx > 0.32));
+        var vx = !cancelled ? releaseVelocity(g.samples, 1) : 0;
+        // 停顿后松手（vx===0）需要拖过 42% 屏宽才翻周；连贯轻拂则按速度或 24% 屏宽翻周
+        var distRatio = vx === 0 ? 0.42 : 0.24;
+        var nextOk = !cancelled && state.selectedWeek < state.maxWeek && (g.dx < -g.paneW * distRatio || (g.dx < -18 && vx < -0.34));
+        var prevOk = !cancelled && state.selectedWeek > 1 && (g.dx > g.paneW * distRatio || (g.dx > 18 && vx > 0.34));
         if (nextOk || prevOk) {
           var targetW = state.selectedWeek + (nextOk ? 1 : -1);
           state.userPickedWeek = true;
@@ -2813,13 +3213,18 @@
   // ---- 页面同步与观察器 ----
   function refreshFromPage() {
     if (!isSchedulePage()) return;
+    hydrateFromCache();
     autoStep();
-    if (!state.loading) state.viewSemKey = selectSemKey();
+    if (!state.loading && !state.auto.probe && state.xhrCourses !== null) {
+      state.viewSemKey = selectSemKey();
+    }
 
     var a = state.auto;
     var list = [];
-    if (state.xhrCourses && state.xhrCourses.length > 0) {
+    if (state.xhrCourses !== null) {
       list = state.xhrCourses;
+    } else if (state.cachedCourses && state.cachedCourses.length > 0) {
+      list = state.cachedCourses;
     } else if (!a.probe) {
       var tbl = findScheduleTable(document);
       if (tbl) list = parseTableDom(tbl);
@@ -2877,17 +3282,29 @@
     state.scanTimer = setTimeout(refreshFromPage, 150);
   }
 
-  function checkDayChange() {
+  function tickMinute() {
     var d = ymd(new Date());
-    if (d === state.lastDay) return;
-    state.lastDay = d;
-    if (!state.userPickedWeek) state.selectedWeek = autoWeek();
-    if (qShadow("#" + ROOT_ID) && !state.showOriginal) render();
+    if (d !== state.lastDay) {
+      state.lastDay = d;
+      if (!state.userPickedWeek) state.selectedWeek = autoWeek();
+    }
+    if (!state.ui || state.showOriginal) return;
+    if (!state.slideAnim) {
+      syncTopBar();
+      // 若正在看本周，每分钟同步一次卡片的上课进度与已下课弱化状态
+      var cw = currentWeek();
+      if (termPhase(cw) === "in" && state.selectedWeek === cw) {
+        syncThreePanes(cw - 1, cw, cw + 1);
+      } else {
+        updateNowLine();
+      }
+    }
   }
 
   function start() {
     state.startedAt = Date.now();
     loadPrefs();
+    loadCourseCache();
     installNativeMsgHook();
     installXhrHook();
     state.lastDay = ymd(new Date());
@@ -2911,13 +3328,12 @@
       state.observer.observe(document.body, { childList: true, subtree: true });
     }
 
-    setInterval(checkDayChange, 60000);
-    setInterval(updateNowLine, 60000);
+    setInterval(tickMinute, 60000);
     setTimeout(function () {
       if (!state.courses.length && qShadow("#" + ROOT_ID) && !state.showOriginal) render();
     }, 8200);
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) checkDayChange();
+      if (!document.hidden) tickMinute();
     });
   }
 
