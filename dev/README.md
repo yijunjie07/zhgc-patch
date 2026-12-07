@@ -19,6 +19,9 @@ dev/
   homework/          交作业
     mock.html        假的智慧学习「提交作业结果」页（只模拟 page.js 用到的组件和登录凭证）
     test-homework.mjs  无头 Chrome + 假的上传接口：编辑（格式、链接、光标、撤销）、工具面板和自定义、选图和上传进度、失败重试、提交、草稿、读回以前的内容
+  studyspace/        学习空间（未提交 / 打回汇总）
+    mock.html        假的智慧学习「学习空间」首页与活动子页
+    test-studyspace.mjs  无头 Chrome + 假接口：入口高亮、跨课程汇总过滤、打回原因展示、跳转与交完返回自动刷新、下拉刷新、缓存秒开
 ```
 
 需要 Node.js 22 以上（用到内置的 `WebSocket`）和 Google Chrome；`test-delta.py`、`make-smali.sh` 还要 JDK、Android SDK（build-tools、platforms）和 apktool。

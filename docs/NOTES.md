@@ -1,6 +1,6 @@
 # 技术笔记
 
-接手开发前看这个。按 App 7.09.0202（`com.yhkj.gcxy`，uni-app，`__UNI__54656B9`）写的。功能自己的细节：课表 [schedule.md](schedule.md)，交作业 [homework.md](homework.md)。
+接手开发前看这个。按 App 7.09.0202（`com.yhkj.gcxy`，uni-app，`__UNI__54656B9`）写的。功能自己的细节：课表 [schedule.md](schedule.md)，交作业 [homework.md](homework.md)，学习空间未交汇总 [studyspace.md](studyspace.md)。
 
 ## 整体结构
 
@@ -18,6 +18,7 @@ patch/                      只放会进 App 的东西（服务器按它判断�
     feature.json            名字、网页脚本、标题事件代码
     schedule/               课表（page.js 盖在教务课表页上，app_week.js 向校历要周次）
     homework/               交作业（page.js 盖在智慧学习的「提交作业结果」页上）
+    studyspace/             学习空间（page.js 让智慧学习首页的「未提交/打回」可点开跨课程汇总查看与直达提交）
 build.sh                    原版 APK → 解包 → apply.py → 打包 → 对齐 → 签名
 dev/                        开发工具和测试：core/ 核心的，<功能>/ 每个功能的，test-all.sh 全部跑一遍
 docs/                       这个文件（架构、核心），<功能>.md 每个功能的说明

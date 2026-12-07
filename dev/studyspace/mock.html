@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>学习空间</title>
+<style>
+  body { margin:0; font-family:-apple-system,'PingFang SC',sans-serif; background:#F5F6F8; color:#1C1C1E; }
+  .banner { background:linear-gradient(135deg,#2A86F7,#4BA3FF); color:#FFF; padding:18px 16px 28px; }
+  .banner h2 { margin:0; font-size:21px; font-weight:600; }
+  .banner .term { margin-top:8px; font-size:13.5px; opacity:0.95; }
+  .card { margin:-14px 12px 12px; background:#FFF; border-radius:12px; padding:14px 12px 16px; }
+  .card-hd { font-size:16px; font-weight:600; padding:0 6px 6px; }
+  .card-hd em { font-style:normal; color:#F59A23; }
+  .statistics-content { display:grid; grid-template-columns:repeat(3,1fr); row-gap:4px; }
+  .statistics-content .cell { display:flex; flex-direction:column; align-items:center; padding:12px 4px 8px; }
+  .ft-size18 { font-size:18px; font-weight:600; color:#1C1C1E; }
+  .ft-size14 { font-size:13px; color:#666; margin-top:6px; }
+  .space-class { margin:0 12px; }
+  .space-class .cell { background:#FFF; border-radius:10px; padding:14px; margin-bottom:10px; }
+  #subpage { display:none; padding:20px 16px; background:#FFF; min-height:100vh; }
+  #subpage button { padding:8px 14px; border-radius:8px; border:1px solid #D0D5DD; background:#F8F9FB; font-size:14px; margin-right:8px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="appMobile">
+  <div class="lear-sapce-index-box" id="indexView">
+    <div class="banner">
+      <h2>学习空间</h2>
+      <div class="term" id="termTxt">2026-2027-1学期 ▾</div>
+    </div>
+    <div class="card">
+      <div class="card-hd">本学期课程 <em id="courseCnt">4</em> 门</div>
+      <div class="statistics-content pb20" id="statsGrid"></div>
+    </div>
+    <div class="space-class" id="courseList"></div>
+  </div>
+  <div id="subpage">
+    <h3 id="subTitle" style="margin:0 0 8px"></h3>
+    <pre id="subInfo" style="background:#F5F6F8;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap"></pre>
+    <div style="margin-top:12px">
+      <button id="btnMockSubmit" type="button">模拟交完该作业并返回</button>
+      <button id="btnMockBack" type="button">直接返回</button>
+    </div>
+  </div>
+</div>
+<script>
+  var q = new URLSearchParams(location.search);
+  if (!q.get("keepcache")) {
+    try { localStorage.clear(); } catch (e) {}
+  }
+  document.cookie = "_yh_integration_cas_AccessToken=tok-ss-123; path=/";
+
+  var commonality = {
+    termCode: q.get("term") || "2026-2027-1"
+  };
+
+  var vm = {
+    $cookieIsolation: "_yh_integration_stu",
+    $cookieCas: "_yh_integration_cas",
+    commonality: commonality,
+    activeName: "MyCourse",
+    key: "",
+    spaceList: [],
+    planData: [
+      { value: "96.9%", label: "平均出勤率" },
+      { value: 2, label: "旷课" },
+      { value: 6, label: "请假" },
+      { value: "92.5%", label: "作业提交率" },
+      { value: 5, label: "应提交" },
+      { value: 3, label: "未提交/打回" }
+    ],
+    $store: {
+      state: {
+        app: { config: { restUrl: location.origin, universityId: 102574, clientCategory: "H5" } },
+        user: { userCode: "20240001" }
+      },
+      dispatch: function (act, payload) {
+        if (act === "set_commonality") vm.set_commonality(payload);
+      }
+    },
+    set_commonality: function (payload) {
+      for (var k in payload) {
+        if (Object.prototype.hasOwnProperty.call(payload, k)) commonality[k] = payload[k];
+      }
+      sessionStorage.setItem("commonality", JSON.stringify(commonality));
+    },
+    $router: {
+      push: function ( target ) {
+        var p = typeof target === "string" ? target : target.path;
+        var qs = "";
+        if (target && target.query) {
+          var arr = [];
+          for (var k in target.query) arr.push(encodeURIComponent(k) + "=" + encodeURIComponent(target.query[k]));
+          if (arr.length) qs = "?" + arr.join("&");
+        }
+        window.__navLog.push({ path: p, query: (target && target.query) || {}, commonality: JSON.parse(JSON.stringify(commonality)) });
+        history.pushState({ route: p }, "", "#" + p + qs);
+        syncMockView();
+      }
+    },
+    studySpaceStudySpaceMain: function () {},
+    getTeachingEventStatistics: function () {
+      window.__statsRefreshed = (window.__statsRefreshed || 0) + 1;
+      fetch("/educationFront/studySpace/getTeachingEventStatistics?termCode=" + encodeURIComponent(commonality.termCode), {
+        headers: { Authorization: "tok-ss-123" }
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.content && j.content.vo) {
+          vm.planData[4].value = j.content.vo.needSub;
+          vm.planData[5].value = j.content.vo.notSub;
+          renderStats();
+        }
+      }).catch(function () {});
+    }
+  };
+
+  function renderStats() {
+    var grid = document.getElementById("statsGrid");
+    grid.innerHTML = vm.planData.map(function (it) {
+      return '<div class="cell pt20"><span class="ft-size18">' + it.value + '</span><span class="ft-size14">' + it.label + "</span></div>";
+    }).join("");
+  }
+
+  function syncMockView() {
+    var h = location.hash || "#/index";
+    var onIdx = h === "" || h === "#" || h === "#/" || h.indexOf("#/index") === 0;
+    document.getElementById("indexView").style.display = onIdx ? "block" : "none";
+    document.getElementById("subpage").style.display = onIdx ? "none" : "block";
+    if (!onIdx) {
+      document.title = h.indexOf("/avtivityCorrection") !== -1 ? "批改结果" : "作业考核";
+      document.getElementById("subTitle").textContent = "当前路由：" + h;
+      document.getElementById("subInfo").textContent = JSON.stringify({
+        teachingClassCode: commonality.teachingClassCode,
+        tchTeachingActivityCode: commonality.tchTeachingActivityCode,
+        tchTeachingActivityType: commonality.tchTeachingActivityType,
+        name: commonality.stuPreviewActivity && commonality.stuPreviewActivity.tchTeachingActivityName
+      }, null, 2);
+    } else {
+      document.title = "学习空间";
+    }
+  }
+
+  document.getElementById("btnMockSubmit").onclick = function () {
+    fetch("/__mock_submit?code=" + encodeURIComponent(commonality.tchTeachingActivityCode || ""), { method: "POST" }).then(function () {
+      history.back();
+    });
+  };
+  document.getElementById("btnMockBack").onclick = function () {
+    history.back();
+  };
+
+  window.addEventListener("popstate", syncMockView);
+  window.addEventListener("hashchange", syncMockView);
+
+  window.__vm = vm;
+  window.__navLog = [];
+  window.__statsRefreshed = 0;
+
+  var rootObj = { $children: [vm] };
+  vm.$root = rootObj;
+  document.getElementById("appMobile").__vue__ = { $root: rootObj };
+  document.getElementById("indexView").__vue__ = vm;
+
+  if (!location.hash) history.replaceState(null, "", "#/index");
+  renderStats();
+  vm.getTeachingEventStatistics();
+  syncMockView();
+</script>
+</body>
+</html>
