@@ -13,6 +13,7 @@ patch/                      只放会进 App 的东西（服务器按它判断�
                             ZhgcPicker + ZhgcPickActivity 网页里一次选多张图片、ZhgcBridge 给网页的 zhgcNative（触感、锁住外层滚动、显示 / 收起键盘）
     smali/                  上面的 Java 生成的 smali（dev/make-smali.sh），apply.py 放进 App
     about.js                「我的 → 关于」页：补丁版本、检查更新、增量更新；补丁设置页
+    intranet.js             深信服内网保护修复与启动后台预热（修外网误判、合并认证、等隧道就绪）
     settings.css            补丁设置页的样式
   features/<功能>/          功能补丁，一个功能一个目录
     feature.json            名字、网页脚本、标题事件代码
@@ -32,10 +33,11 @@ server/                     更新服务器（Docker）：自己拉代码打包�
    - 每个网页脚本自己判断是不是自己的页面（网址、标题、页面内容），不是就什么都不做。
    - 补丁开关关着，注入器就不注入。
 2. **App 网页页的标题事件**：`apply.py` 在 `packagesWebpage/webPage/webPage.js` 处理 `i.name==="title"` 的地方后面，插上功能的 `webpage_title` 代码（课表用它向校历要周次）。它跑在 App 里，能用那里压缩后的变量，能调 `uni`、`plus`。
-3. **「我的 → 关于」页**（只在设置了 `UPDATE_URL` 时）：`app-service.js` 最前面插 `core/about.js`，再改关于页：版本号、「检查更新」、下面加一行「补丁设置 ›」；再注册我们的「补丁设置」页（见「补丁设置」）。
-4. **我们的 Java 类**（`core/java/`）放进 `MyWebViewClient` 所在的 smali 目录（classes3，离 dex 上限还远）。改了 Java 要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `core/smali/`，一起提交。
-5. **网页选文件**：App 原来的选文件（`MyWebChromeClient.onShowFileChooser`）一次只能选一个、打开通用的文件选择器。`apply.py` 在它开头（注解后面）插 `ZhgcPicker.open(webView, callback, params)`：网页要的是「多选 + 只要图片」（`<input type="file" accept="image/*" multiple>`）时由我们接管，打开 `ZhgcPickActivity`（透明的中转页面，`apply.py` 登记在 `AndroidManifest.xml` 里）：安卓 13 起用系统照片选择器，更早的用 `ACTION_GET_CONTENT` + 多选。别的情况、补丁开关关着，还走 App 原来的。功能的网页脚本只要用标准的 `<input type="file" multiple>`。
-6. **给网页的接口 `window.zhgcNative`**（`ZhgcBridge`）：`apply.py` 在 `UtsWebviewComponent` 里 App 注册 `jsAndroid` 那一句后面插 `ZhgcBridge.attach(webview)`。现在有 `haptic(kind)` 系统触感、`lockScroll(on)` 键盘弹出时别让 App 外层的滚动容器抢网页的滑动、`keyboard(show)` 显示 / 收起键盘（见 [homework.md](homework.md)「键盘、滑动、震动」），`version()` 现在是 3。只能震一下、改窗口的键盘模式、显示 / 收起键盘，别的做不了。
+3. **内网自动连接修复（`core/intranet.js`）**：始终插进 `app-service.js`（不依赖 `UPDATE_URL`）。学校的内网探测接口 `atrust-i.cqpue.edu.cn/center-auth-server/connectstatus` 在部分外网下也会返回 `code: 200` 与公网 IP，原版 `Hn()` 只认 `code=="200"` 会误判已在内网、跳过深信服直连教务 `8081` 报 `ERR_CONNECTION_REFUSED`。`intranet.js` 改成要求私网 IP（`10.`/`172.16-31.`/`192.168.`/`100.64-127.`）才判内网；App 启动初始化深信服后若不在真内网则后台静默预热；点击内网应用时合并在途认证并轮询探测到真正切出内网 IP 才进页。受「补丁功能」总开关控制。
+4. **「我的 → 关于」页**（只在设置了 `UPDATE_URL` 时）：`app-service.js` 最前面插 `core/about.js`，再改关于页：版本号、「检查更新」、下面加一行「补丁设置 ›」；再注册我们的「补丁设置」页（见「补丁设置」）。
+5. **我们的 Java 类**（`core/java/`）放进 `MyWebViewClient` 所在的 smali 目录（classes3，离 dex 上限还远）。改了 Java 要运行 `dev/make-smali.sh`（javac → d8 → apktool 反编译）重新生成 `core/smali/`，一起提交。
+6. **网页选文件**：App 原来的选文件（`MyWebChromeClient.onShowFileChooser`）一次只能选一个、打开通用的文件选择器。`apply.py` 在它开头（注解后面）插 `ZhgcPicker.open(webView, callback, params)`：网页要的是「多选 + 只要图片」（`<input type="file" accept="image/*" multiple>`）时由我们接管，打开 `ZhgcPickActivity`（透明的中转页面，`apply.py` 登记在 `AndroidManifest.xml` 里）：安卓 13 起用系统照片选择器，更早的用 `ACTION_GET_CONTENT` + 多选。别的情况、补丁开关关着，还走 App 原来的。功能的网页脚本只要用标准的 `<input type="file" multiple>`。
+7. **给网页的接口 `window.zhgcNative`**（`ZhgcBridge`）：`apply.py` 在 `UtsWebviewComponent` 里 App 注册 `jsAndroid` 那一句后面插 `ZhgcBridge.attach(webview)`。现在有 `haptic(kind)` 系统触感、`lockScroll(on)` 键盘弹出时别让 App 外层的滚动容器抢网页的滑动、`keyboard(show)` 显示 / 收起键盘（见 [homework.md](homework.md)「键盘、滑动、震动」），`version()` 现在是 3。只能震一下、改窗口的键盘模式、显示 / 收起键盘，别的做不了。
 
 ## 怎么加一个功能
 
@@ -117,7 +119,7 @@ server/                     更新服务器（Docker）：自己拉代码打包�
 2. `apply.py` 报「出现 0 次」时，用 `build/decoded/` 里新解包出来的文件找新的插入位置，改 `apply.py` 里对应的常量：
    - **smali**（`SMALI_ANCHOR`）：`smali*/uts/sdk/modules/appWebview/MyWebViewClient.smali` 里 `onPageFinished` 开头的 `invoke-super`。
    - **webPage.js**（`WEB_ANCHOR`）：搜 `getEvaluateData(`，里面处理 `i.name==="title"` 的那段（会调 `uni.setNavigationBarTitle`）。
-   - **app-service.js**（`ABOUT_CLICK`、`ABOUT_MOUNT`、`ABOUT_ROW`、`DEFINE_ANCHOR`）：搜 `aboutApp-version`，找关于页组件里的 `showModal`、`o.versionName=e.appWgtVersion` 和「检查更新」那一行；再搜 `__definePage("packagesMy/my/aboutApp/aboutApp"`（后面的组件变量名 `H6` 会变）。
+   - **app-service.js**（`INTRANET_*`、`ABOUT_CLICK`、`ABOUT_MOUNT`、`ABOUT_ROW`、`DEFINE_ANCHOR`）：搜 `SFUemSDKFun.js` 找深信服内网探测、注销、认证、初始化和 `VIRTUAL_LINK_AUTO_ON_OFF_LINE` 打开前检查；搜 `aboutApp-version` 找关于页组件里的 `showModal`、`o.versionName=e.appWgtVersion` 和「检查更新」那一行；再搜 `__definePage("packagesMy/my/aboutApp/aboutApp"`（后面的组件变量名 `H6` 会变）。
    - **app-config-service.js**（`ROUTE_ANCHOR`）：`__uniRoutes` 里关于页那一条。
 3. 压缩后的变量名可能变，要同步改功能的 `webpage_title` 代码（课表的 `app_week.js`，见 [schedule.md](schedule.md)「App 校历这条链路」）。
 4. `./dev/test-all.sh` 跑通（`dev/core/test-apply.py` 会拿新解包的 App 检查每个插入点），再装手机看课表「调试信息」里的 App 诊断。
