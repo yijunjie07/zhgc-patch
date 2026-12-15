@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 fail=0
 
 echo "== 语法"
-for f in patch/core/about.js patch/features/*/*.js; do
+for f in patch/core/*.js patch/features/*/*.js; do
   case "$f" in
     */app_week.js) continue ;;  # 标题事件代码是插进压缩代码中间的片段，不是完整的脚本，由它自己的测试管
   esac

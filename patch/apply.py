@@ -88,6 +88,36 @@ ROUTE_NEW = (ROUTE_ANCHOR + ',{"path":"' + SETTINGS_PATH
 ABOUT_MARKERS = [("/*ZHGC-ABOUT-START*/", "/*ZHGC-ABOUT-END*/\n"),
                  ("/*YHKJ-UPD-START*/", "/*YHKJ-UPD-END*/\n")]
 
+# 深信服内网探测修复与后台预热（app-service.js）：始终打入，不依赖 UPDATE_URL
+INTRANET_MARKERS = [("/*ZHGC-INTRANET-START*/", "/*ZHGC-INTRANET-END*/\n")]
+INTRANET_CHECK = 'n.data&&"200"==n.data.code?(N("log","at services/SFUemSDKFun.js:66","内网状态","YES")'
+INTRANET_CHECK_NEW = '__ZHGC_INTRANET__.isIntranet(n.data)?(N("log","at services/SFUemSDKFun.js:66","内网状态","YES")'
+INTRANET_LOGOUT = 'const zn=()=>{On.logout(),setTimeout((()=>{Hn()}),500)}'
+INTRANET_LOGOUT_NEW = 'const zn=()=>{__ZHGC_INTRANET__.onLogout(),On.logout(),setTimeout((()=>{Hn()}),500)}'
+INTRANET_AUTH = ('Un=()=>(uni.showLoading({title:"正在打开内网保护..."}),setTimeout((()=>{uni.hideLoading()}),2e3),'
+                 'new Promise(((e,t)=>{let n=ce().SFUemSDKConfig;An(Pn.applyCasTicket,"POST",{applicationCode:"sxfApplicationCode"})'
+                 '.then((o=>{let i={url:ce().SFUemSDKConfig.VIRTUAL_LINK_SERVER_URL,name:re().userInfo.staffCode+"@HTTPS",'
+                 'ticket:o.content.ticket};On.startPasswordAuth(i,((o,i)=>{let a=JSON.parse(JSON.stringify(o));'
+                 '"40001"===a.code?(n.SFUOpenStatus="YES",ce().changeSFUemSDKConfig(n),uni.hideLoading(),Hn(),e(a)):'
+                 '(n.SFUOpenStatus="NO",ce().changeSFUemSDKConfig(n),uni.showToast({title:"登录失败",icon:"none"}),'
+                 'uni.hideLoading(),Hn(),t(a))}))})).catch((e=>{uni.hideLoading(),t(e)}))})))')
+INTRANET_AUTH_NEW = ('Un=()=>__ZHGC_INTRANET__.auth({cfg:ce,user:re,'
+                     'req:()=>An(Pn.applyCasTicket,"POST",{applicationCode:"sxfApplicationCode"}),sdk:On,check:Hn,silent:!1})')
+INTRANET_INIT = 'handleSFUemSDK(){N("log","at services/SFUemSDKFun.js:21","初始化VPN"),On.initSFUemSDK(),Hn()}'
+INTRANET_INIT_NEW = ('handleSFUemSDK(){N("log","at services/SFUemSDKFun.js:21","初始化VPN"),On.initSFUemSDK(),'
+                     '__ZHGC_INTRANET__.onInit({cfg:ce,user:re,'
+                     'req:()=>An(Pn.applyCasTicket,"POST",{applicationCode:"sxfApplicationCode"}),sdk:On,check:Hn})}')
+INTRANET_OPEN = ('Fn().then((o=>{o?to(e,t,n):"YES"===r.VIRTUAL_LINK_AUTO_ON_OFF_LINE?'
+                 'Un().then((o=>{Hn(),to(e,t,n)})):uni.showToast({title:"当前未检测到内网连接通道，请打开内网保护访问！"})}))')
+INTRANET_OPEN_NEW = '__ZHGC_INTRANET__.beforeOpen({cfg:ce,fn:Fn,un:Un,check:Hn,open:()=>to(e,t,n)})'
+INTRANET_REPLACEMENTS = [
+    ("内网探测 isIntranet", INTRANET_CHECK, INTRANET_CHECK_NEW),
+    ("内网注销 onLogout", INTRANET_LOGOUT, INTRANET_LOGOUT_NEW),
+    ("内网认证 auth", INTRANET_AUTH, INTRANET_AUTH_NEW),
+    ("内网启动预热 onInit", INTRANET_INIT, INTRANET_INIT_NEW),
+    ("内网打开前检查 beforeOpen", INTRANET_OPEN, INTRANET_OPEN_NEW),
+]
+
 
 def fail(msg):
     sys.exit("打补丁失败：" + msg)
@@ -241,6 +271,21 @@ def patch_webpage(root, feats):
     print(f"  ✓ {os.path.relpath(path, root)}（标题事件：{'、'.join(f['name'] for f in users) or '没有'}）")
 
 
+def patch_intranet(root):
+    """修学校内网探测误判（外网也返回 code:200），并加启动后台预热与隧道就绪等待。"""
+    path = one(os.path.join(root, "assets", "apps", "*", "www", "app-service.js"), "app-service.js")
+    text = strip_blocks(read(path), INTRANET_MARKERS)
+    for _, old, new in INTRANET_REPLACEMENTS:
+        text = text.replace(new, old)
+    for label, old, new in INTRANET_REPLACEMENTS:
+        if text.count(old) != 1:
+            fail(f"app-service.js 里{label}的插入点出现 {text.count(old)} 次（应该 1 次）")
+        text = text.replace(old, new)
+    start, end = INTRANET_MARKERS[0]
+    write(path, start + read(os.path.join(CORE, "intranet.js")).rstrip() + "\n" + end + text)
+    print(f"  ✓ {os.path.relpath(path, root)}（内网自动连接修复：私网 IP 校验、启动静默预热、隧道就绪等待）")
+
+
 def patch_about(root):
     """「我的 → 关于」页：补丁版本、检查更新、「补丁设置 ›」和设置页（只在设置了 UPDATE_URL 时）。"""
     path = one(os.path.join(root, "assets", "apps", "*", "www", "app-service.js"), "app-service.js")
@@ -305,6 +350,7 @@ def main():
     patch_smali(root)
     patch_pages(root, feats)
     patch_webpage(root, feats)
+    patch_intranet(root)
     patch_about(root)
 
 

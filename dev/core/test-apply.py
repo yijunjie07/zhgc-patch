@@ -69,9 +69,13 @@ try:
 
     # ---- 没设置 UPDATE_URL ----
     ok, out = run_apply(root)
+    svc = os.path.join(www, "app-service.js")
+    st0 = read(svc)
     check("没设地址：apply.py 跑通", ok, out[-400:])
-    check("没设地址：app-service.js 跟原版一样，没有 zhgc-patch.json",
-          read(os.path.join(www, "app-service.js")) == orig_service and not os.path.exists(os.path.join(www, "zhgc-patch.json")))
+    check("没设地址：app-service.js 打进了内网修复、没打关于页，也没有 zhgc-patch.json",
+          st0.startswith(ap.INTRANET_MARKERS[0][0]) and ap.ABOUT_MARKERS[0][0] not in st0
+          and all(st0.count(new) == 1 for _, _, new in ap.INTRANET_REPLACEMENTS)
+          and node_ok(svc) and not os.path.exists(os.path.join(www, "zhgc-patch.json")))
 
     pages = os.path.join(root, ap.PAGES_ASSET)
     text = read(pages) if os.path.exists(pages) else ""
@@ -127,8 +131,10 @@ try:
     check("设了地址：apply.py 跑通", ok, out[-400:])
     check("设了地址：about.js 插在 app-service.js 最前面，语法正确",
           st.startswith(ap.ABOUT_MARKERS[0][0]) and read(os.path.join(ap.CORE, "about.js")).rstrip() in st and node_ok(svc))
-    check("设了地址：关于页接上了（检查更新、版本号、「补丁设置 ›」那一行、注册设置页）",
-          all(st.count(x) == 1 for x in (ap.ABOUT_CLICK_NEW, ap.ABOUT_MOUNT_NEW, ap.ABOUT_ROW_NEW, ap.DEFINE_NEW)))
+    check("设了地址：关于页和内网修复都接上了",
+          all(st.count(x) == 1 for x in (ap.ABOUT_CLICK_NEW, ap.ABOUT_MOUNT_NEW, ap.ABOUT_ROW_NEW, ap.DEFINE_NEW))
+          and st.count(ap.INTRANET_MARKERS[0][0]) == 1
+          and all(st.count(new) == 1 for _, _, new in ap.INTRANET_REPLACEMENTS))
     cfgp = os.path.join(www, "app-config-service.js")
     ct2 = read(cfgp)
     check("设了地址：路由表里加了设置页一次，语法正确", ct2.count(ap.ROUTE_NEW) == 1 and node_ok(cfgp))
@@ -141,8 +147,8 @@ try:
     check("设了地址：只是打包编号变了，app-service.js 不变（增量补丁才小）",
           ok and read(svc) == svc1 and json.loads(read(os.path.join(www, "zhgc-patch.json")))["build"] == 20261205120000)
     ok, out = run_apply(root)
-    check("再不设地址打一遍：app-service.js、路由表变回原版，设置页的样式去掉",
-          ok and read(svc) == orig_service and read(cfgp) == orig_cfg and not os.path.exists(css))
+    check("再不设地址打一遍：app-service.js 回到仅内网修复、路由表变回原版，设置页的样式去掉",
+          ok and read(svc) == st0 and read(cfgp) == orig_cfg and not os.path.exists(css))
 finally:
     shutil.rmtree(tmp)
 
