@@ -244,10 +244,18 @@
     return state.viewSemKey || selectSemKey();
   }
 
+  function hasSemControls() {
+    return !!(document.getElementById("xnm") && document.getElementById("xqm"));
+  }
+
   function selectSemKey() {
     var xnm = document.getElementById("xnm");
     var xqm = document.getElementById("xqm");
     if (xnm && xqm && xnm.value && xqm.value) return String(xnm.value) + "|" + String(xqm.value);
+    if (!xnm || !xqm) {
+      if (state.directSemKey) return state.directSemKey;
+      return termKey(currentTerm()) || "_";
+    }
     return "_";
   }
 
@@ -294,7 +302,8 @@
   function termKey(t) {
     var xnm = document.getElementById("xnm");
     var xqm = document.getElementById("xqm");
-    if (!t || !xnm || !xqm) return null;
+    if (!t) return null;
+    if (!xnm || !xqm) return String(t.y) + "|" + (t.n === 1 ? "3" : "12");
     var yv = null;
     var qv = null;
     for (var i = 0; i < xnm.options.length; i++) {
@@ -1224,7 +1233,13 @@
   function setSelectAndQuery(key) {
     var xnm = document.getElementById("xnm");
     var xqm = document.getElementById("xqm");
-    if (!xnm || !xqm) return false;
+    if (!xnm || !xqm) {
+      if (!key || key === "_") return false;
+      state.directSemKey = key;
+      state.pendingWeekReset = true;
+      fetchKbDirect(key);
+      return true;
+    }
     var p = String(key).split("|");
     xnm.value = p[0];
     xqm.value = p[1];
@@ -1264,7 +1279,6 @@
   function autoStep() {
     var a = state.auto;
     if (a.done || a.probe || state.userPickedSem) return;
-    if (!document.getElementById("xnm") || !document.getElementById("xqm")) return;
     if (!a.pageKey) a.pageKey = selectSemKey();
     if (!a.queue) {
       var cur = currentTerm();
@@ -1280,7 +1294,7 @@
       var k = a.queue[0];
       var n = state.semCount[k];
       if (n === undefined) {
-        startProbe(k, k === sel && !a.waited ? "wait" : "send");
+        startProbe(k, hasSemControls() && k === sel && !a.waited ? "wait" : "send");
         if (a.mode === "wait") a.waited = true;
         return;
       }
@@ -1307,6 +1321,7 @@
     a.since = mono();
     a.tries = 0;
     a.seen = false;
+    if (!hasSemControls()) state.directSemKey = k;
     if (!state.courses.length) state.viewSemKey = k;
     if (mode === "wait") autoLog("等页面自己查 " + k);
     else startLoading();
@@ -1430,7 +1445,45 @@
     return qBtn;
   }
 
+  // 「其他课表」跳转页等没有学期下拉框的页面：直接 POST 教务课表接口，不等页面查询
+  function fetchKbDirect(k) {
+    if (state.directBusy || !k || k === "_") return;
+    var p = String(k).split("|");
+    var body = "xnm=" + encodeURIComponent(p[0] || "") + "&xqm=" + encodeURIComponent(p[1] || "") + "&kblx=2&doType=app";
+    state.directBusy = true;
+    onKbSend(k);
+    autoLog("直连请求 " + k);
+    fetch("/jwglxt/kbcx/xskbcxMobile_cxXsgrkb.html", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "X-Requested-With": "XMLHttpRequest" },
+      body: body
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (json) {
+      state.kbPending = Math.max(0, state.kbPending - 1);
+      state.directBusy = false;
+      if (!json || !Array.isArray(json.kbList)) {
+        onKbFail(k);
+        if (state.auto.probe === k) autoGiveUp("直连返回不是课表数据");
+        return;
+      }
+      handleKbJson(json, k);
+    }).catch(function () {
+      state.kbPending = Math.max(0, state.kbPending - 1);
+      state.directBusy = false;
+      onKbFail(k);
+      if (state.auto.probe === k) autoGiveUp("直连请求失败");
+    });
+  }
+
   function clickOriginalQuery() {
+    if (!hasSemControls()) {
+      state.pendingWeekReset = true;
+      fetchKbDirect(selectSemKey());
+      return;
+    }
     startLoading();
     var qBtn = findQueryButton();
     if (qBtn) qBtn.click();
